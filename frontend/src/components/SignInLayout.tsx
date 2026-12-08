@@ -1,7 +1,8 @@
-import { useId, useState, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, CircleAlert, Eye, EyeOff, LoaderCircle, MessageCircle, MessageCircleMore, ShieldCheck, type LucideIcon } from 'lucide-react';
 import './sign-in.css';
+import { warmAuthBackend } from '@/api/auth';
 
 interface LayoutProps {
   admin?: boolean;
@@ -10,6 +11,12 @@ interface LayoutProps {
   children: ReactNode;
 }
 export function SignInLayout({ admin = false, title, description, children }: LayoutProps) {
+  useEffect(() => {
+    const controller = new AbortController();
+    void warmAuthBackend(controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, []);
+
   return (
     <main className="sign-in">
       <header className="sign-in-brand">
