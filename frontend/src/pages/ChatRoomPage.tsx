@@ -10,6 +10,7 @@ import { useToast } from '@/components/Toast';
 import { mergeMessages, useChatSocket } from '@/hooks/useChatSocket';
 import { useRoomCall, type CallMode } from '@/hooks/useRoomCall';
 import { getRoomMessages, uploadFile } from '@/api/rooms';
+import { useMessageOwnership } from '@/hooks/useMessageOwnership';
 import { useRoomNotifications } from '@/hooks/useRoomNotifications';
 import client, { extractErrorMessage } from '@/api/client';
 import type { ChatMessage } from '@/types';
@@ -49,6 +50,7 @@ function Room({ session }: { session: Guest }) {
   const removed = useCallback((message: string) => { showToast(message, 'error'); leave(); }, [leave, showToast]);
   const chat = useChatSocket({ token: session.token, onRoomClosed: removed });
   const { messages, setMessages, connected, members, socket, features } = chat;
+  const isOwnMessage = useMessageOwnership(session.roomId, session.username, socket?.id, members);
   const calls = useRoomCall(socket, features.iceServers, error);
   const alerts = useRoomNotifications(socket, session.roomId, session.roomCode, session.username);
   const leaveWithCleanup = () => { void alerts.disable().catch(() => {}); leave(); };
@@ -143,7 +145,7 @@ function Room({ session }: { session: Guest }) {
               const grouped = Boolean(sameDay(message, previous) && previous.sender_name === message.sender_name &&
                 previous.socket_id === message.socket_id && previous.message_type !== 'system' &&
                 Date.parse(message.created_at) - Date.parse(previous.created_at) < 120000);
-              const own = message.socket_id ? message.socket_id === socket?.id : message.sender_name === session.username;
+              const own = isOwnMessage(message.sender_name, message.socket_id);
               return <Fragment key={message.id}>
                 {!sameDay(message, previous) && <div className="thread-date">{day.format(new Date(message.created_at))}</div>}
                 <MessageBubble message={message} own={own} grouped={grouped} roomId={session.roomId} privateAttachments={features.attachments} />
