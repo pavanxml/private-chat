@@ -1,6 +1,5 @@
-async function ensureMedia(pool) {
-  await pool.query(`
-    BEGIN;
+async function ensureMedia(client) {
+  await client.query(`
     ALTER TABLE messages
       ADD COLUMN IF NOT EXISTS file_url TEXT,
       ADD COLUMN IF NOT EXISTS file_name TEXT,
@@ -32,7 +31,6 @@ async function ensureMedia(pool) {
       expires_at TIMESTAMPTZ NOT NULL
     );
     CREATE INDEX IF NOT EXISTS push_subscriptions_room ON push_subscriptions(room_id);
-    COMMIT;
   `);
 }
 

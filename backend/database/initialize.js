@@ -1,0 +1,57 @@
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const ensureMedia = require('./ensureMedia');
+
+const INITIALIZE_LOCK = 601349201;
+const ADMIN_HASH = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
+
+async function initializeDatabase(pool, bootstrapAdminHash) {
+  if (bootstrapAdminHash && !ADMIN_HASH.test(bootstrapAdminHash)) {
+    throw new Error('BOOTSTRAP_ADMIN_HASH must contain a bcrypt password hash.');
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [INITIALIZE_LOCK]);
+    const { rows: [state] } = await client.query(`
+      SELECT (
+        to_regclass('admins') IS NOT NULL
+        AND to_regclass('chat_rooms') IS NOT NULL
+        AND to_regclass('temporary_credentials') IS NOT NULL
+        AND to_regclass('messages') IS NOT NULL
+        AND to_regclass('active_users') IS NOT NULL
+        AND to_regclass('settings') IS NOT NULL
+      ) AS base_ready, (
+        to_regclass('voice_notes') IS NOT NULL
+        AND to_regclass('push_subscriptions') IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conrelid = to_regclass('messages') AND conname = 'messages_media_type_check'
+        )
+      ) AS media_ready
+    `);
+    if (!state.base_ready) {
+      const schema = await fs.readFile(path.join(__dirname, 'schema.sql'), 'utf8');
+      await client.query(schema);
+    }
+    if (!state.media_ready) await ensureMedia(client);
+
+    if (bootstrapAdminHash) {
+      await client.query(
+        `INSERT INTO admins (username, password_hash)
+         SELECT 'admin', $1 WHERE NOT EXISTS (SELECT 1 FROM admins)`,
+        [bootstrapAdminHash]
+      );
+    }
+
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = initializeDatabase;

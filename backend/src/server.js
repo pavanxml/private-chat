@@ -5,11 +5,11 @@ const env = require('./config/env');
 const pool = require('./config/db');
 const logger = require('./utils/logger');
 const initSocket = require('./sockets/socketHandler');
-const ensureMedia = require('../database/ensureMedia');
+const initializeDatabase = require('../database/initialize');
 
 async function start() {
   // Fail fast if the database is unreachable.
-  await ensureMedia(pool);
+  await initializeDatabase(pool, process.env.BOOTSTRAP_ADMIN_HASH);
   logger.info('Database connection verified.');
 
   const app = createApp();

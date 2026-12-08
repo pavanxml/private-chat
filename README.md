@@ -162,7 +162,9 @@ See `backend/.env.example` and `frontend/.env.example` for the full list. At
 minimum, set a strong, random `JWT_SECRET` before deploying anywhere real.
 ## Production messaging and media
 
-Deploy the backend to the existing Render service first, then deploy the frontend build to the existing Netlify site. The backend runs an additive media migration at startup and expects the existing PostgreSQL tables. Point `DATABASE_URL` to the live database or its restored backup. The development `db:migrate` command resets tables and must only be used on a disposable database.
+Deploy the backend to Render and the frontend to Netlify. Set `DATABASE_URL` to the hosted PostgreSQL connection string. At startup the backend initializes an empty schema or applies additive media migrations to the existing schema. The `db:migrate` command runs the same schema setup without starting the server.
+
+To create the first admin on a new database, set `BOOTSTRAP_ADMIN_HASH` to a bcrypt hash of a unique password. The startup routine creates the `admin` account only while the admin table is empty. Remove the variable after confirming the first sign-in.
 
 - `CORS_ORIGIN` should be the Netlify site origin. Build the frontend with `VITE_API_URL` set to the Render origin.
 - Calls use WebRTC with STUN by default. Set `WEBRTC_ICE_SERVERS` on Render to a JSON array of ICE servers with a TURN relay for networks that block peer-to-peer connections.

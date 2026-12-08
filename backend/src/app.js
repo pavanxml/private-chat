@@ -13,6 +13,7 @@ const uploadRoutes = require('./routes/uploadRoutes');
 
 function createApp() {
   const app = express();
+  if (process.env.RENDER === 'true') app.set('trust proxy', 1);
 
   // ---- Security & parsing middleware ----
   app.use(

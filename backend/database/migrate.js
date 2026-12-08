@@ -1,16 +1,10 @@
-const fs = require('fs');
-const path = require('path');
 const pool = require('../src/config/db');
+const initializeDatabase = require('./initialize');
 
 async function migrate() {
-  console.log('Reading schema.sql...');
-  const schemaPath = path.join(__dirname, 'schema.sql');
-  const sql = fs.readFileSync(schemaPath, 'utf8');
-
   try {
     console.log('Connecting to database and running schema...');
-    // Execute the SQL queries
-    await pool.query(sql);
+    await initializeDatabase(pool);
     console.log('✅ Schema migration completed successfully!');
   } catch (err) {
     console.error('❌ Migration failed:', err.message);
