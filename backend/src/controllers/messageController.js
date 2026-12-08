@@ -27,6 +27,13 @@ async function getRoomMessages(req, res, next) {
     let query = `SELECT ${changedFields}, m.sender_session_id = $2 AS owned
                  FROM messages m WHERE m.room_id = $1`;
 
+    if (req.guest) {
+      // The transcript excludes legacy presence notices before applying the history limit.
+      query += ` AND NOT (m.message_type = 'system' AND m.content IN (
+        m.sender_name || ' joined the chat.', m.sender_name || ' left the chat.'
+      ))`;
+    }
+
     if (before) {
       params.push(before);
       query += ` AND id < $${params.length}`;

@@ -84,17 +84,6 @@ function initSocket(io) {
         await pool.query('DELETE FROM active_users WHERE socket_id = $1', [socket.id]);
         return;
       }
-      // System message announcing the join, persisted to history.
-      const systemMsg = await pool.query(
-        `INSERT INTO messages (room_id, sender_name, content, message_type)
-         VALUES ($1, $2, $3, 'system') RETURNING id, sender_name, content, message_type, created_at`,
-        [roomId, socket.user.displayName, `${socket.user.displayName} joined the chat.`]
-      );
-
-      io.to(roomChannel).emit('message:new', systemMsg.rows[0]);
-
-
-
       logger.info(`Socket connected: ${username} joined room ${roomCode}`, { socketId: socket.id });
     } catch (err) {
       logger.error('Error during socket connection setup', err);
@@ -218,17 +207,6 @@ function initSocket(io) {
         broadcastPresence(io, roomChannel, roomId);
 
         await pool.query('DELETE FROM active_users WHERE socket_id = $1', [socket.id]);
-
-        const systemMsg = await pool.query(
-          `INSERT INTO messages (room_id, sender_name, content, message_type)
-           SELECT id, $2, $3, 'system' FROM chat_rooms WHERE id = $1
-           RETURNING id, sender_name, content, message_type, created_at`,
-          [roomId, socket.user.displayName, `${socket.user.displayName} left the chat.`]
-        );
-
-        if (systemMsg.rows.length) io.to(roomChannel).emit('message:new', systemMsg.rows[0]);
-
-
 
         logger.info(`Socket disconnected: ${username} left room ${roomCode}`, { socketId: socket.id });
       } catch (err) {
