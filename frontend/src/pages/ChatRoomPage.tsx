@@ -17,8 +17,28 @@ import client, { extractErrorMessage } from '@/api/client';
 import type { ChatMessage } from '@/types';
 
 const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+const deletedNoticeLifetime = 60 * 60 * 1000;
 const sameDay = (first: ChatMessage, second?: ChatMessage) =>
   second && new Date(first.created_at).toDateString() === new Date(second.created_at).toDateString();
+
+function useVisibleMessages(messages: ChatMessage[]) {
+  const [, refresh] = useState(0);
+  const now = Date.now();
+  let nextExpiry = Number.POSITIVE_INFINITY;
+  const visible = messages.filter(({ deleted_at }) => {
+    if (!deleted_at) return true;
+    const expiresAt = Date.parse(deleted_at) + deletedNoticeLifetime;
+    if (!(expiresAt > now)) return false;
+    nextExpiry = Math.min(nextExpiry, expiresAt);
+    return true;
+  });
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = window.setTimeout(() => refresh((count) => count + 1), Math.max(0, nextExpiry - Date.now()) + 1);
+    return () => window.clearTimeout(timer);
+  }, [nextExpiry]);
+  return visible;
+}
 
 type Guest = Extract<ReturnType<typeof useAuth>['session'], { role: 'guest' }>;
 
@@ -52,6 +72,7 @@ function Room({ session }: { session: Guest }) {
   const removed = useCallback((message: string) => { showToast(message, 'error'); leave(); }, [leave, showToast]);
   const chat = useChatSocket({ token: session.token, onRoomClosed: removed });
   const { messages, setMessages, connected, members, socket, features } = chat;
+  const displayMessages = useVisibleMessages(messages);
   const isOwnMessage = useMessageOwnership(session.roomId, session.username, socket?.id, members);
   const calls = useRoomCall(socket, features.iceServers, error);
   const alerts = useRoomNotifications(socket, session.roomId, session.roomCode, session.username);
@@ -98,8 +119,8 @@ function Room({ session }: { session: Guest }) {
     if (eligible.length === 1) void calls.start(eligible[0], mode);
     else setPanel(true);
   };
-  const visible = query.trim() ? messages.filter((message) => !message.deleted_at && message.message_type !== 'system' &&
-    [message.content, message.sender_name, message.file_name].some((value) => value?.toLowerCase().includes(query.trim().toLowerCase()))) : messages;
+  const visible = query.trim() ? displayMessages.filter((message) => !message.deleted_at && message.message_type !== 'system' &&
+    [message.content, message.sender_name, message.file_name].some((value) => value?.toLowerCase().includes(query.trim().toLowerCase()))) : displayMessages;
   const typingUsers = chat.typingUsers;
   const file = async (selection: File) => {
     const message = await uploadFile(session.roomId, selection, socket?.id);
@@ -152,7 +173,7 @@ function Room({ session }: { session: Guest }) {
               const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 100;
               nearEndRef.current = atBottom;
               setNearEnd(atBottom);
-            }} role="log" aria-label="Room messages">
+            }} role="log" aria-label="Room messages" tabIndex={0}>
               {historyError && <div className="thread-notice" role="status">Message history couldn’t load. <button onClick={() => setReload(reload + 1)}>Retry</button></div>}
               {!historyLoaded && <div className="thread-notice">Loading messages…</div>}
               {historyLoaded && !visible.some((message) => message.message_type !== 'system') && <div className="chat-empty">

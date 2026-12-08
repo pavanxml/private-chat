@@ -1,4 +1,5 @@
-import { Check, Copy, Pencil, Trash2 } from 'lucide-react';
+import { useId, useRef } from 'react';
+import { Check, Copy, Ellipsis, Pencil, Trash2 } from 'lucide-react';
 import type { ChatMessage } from '@/types';
 import VoiceMessage from './VoiceMessage';
 import ChatAttachment from './ChatAttachment';
@@ -16,6 +17,57 @@ interface Props {
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const emojiOnly = /^\s*[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\uFE0F\u200D\u20E3\s]+$/u;
 
+function MessageOptions({ own, editable, onCopy, onAction }: {
+  own: boolean;
+  editable: boolean;
+  onCopy?: Props['onCopy'];
+  onAction?: Props['onAction'];
+}) {
+  const menu = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+
+  function openMenu() {
+    const dialog = menu.current;
+    const button = trigger.current;
+    if (!dialog || !button || dialog.open) return;
+    const anchor = button.getBoundingClientRect();
+    button.focus({ preventScroll: true });
+    dialog.showModal();
+    const { width, height } = dialog.getBoundingClientRect();
+    const left = own ? anchor.right - width : anchor.left;
+    const top = anchor.bottom + height + 14 < window.innerHeight ? anchor.bottom + 5 : anchor.top - height - 5;
+    dialog.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
+    dialog.style.top = `${Math.max(8, top)}px`;
+  }
+
+  function choose(action?: () => void) {
+    menu.current?.close();
+    action?.();
+  }
+
+  return (
+    <div className="message-actions">
+      <button ref={trigger} type="button" className="message-options-button" aria-label="Message options"
+        title="Message options" aria-haspopup="dialog" aria-controls={menuId} onClick={openMenu}>
+        <Ellipsis size={18} aria-hidden="true" />
+      </button>
+      <dialog ref={menu} id={menuId} className="message-options-menu" aria-label="Message options"
+        onClick={(event) => { if (event.target === event.currentTarget) menu.current?.close(); }}>
+        {onCopy && <button type="button" onClick={() => choose(onCopy)}><Copy size={16} aria-hidden="true" /> Copy message</button>}
+        {onAction && editable && (
+          <button type="button" onClick={() => choose(() => onAction('edit'))}><Pencil size={16} aria-hidden="true" /> Edit message</button>
+        )}
+        {onAction && (
+          <button type="button" className="message-option-delete" onClick={() => choose(() => onAction('delete'))}>
+            <Trash2 size={16} aria-hidden="true" /> Delete message
+          </button>
+        )}
+      </dialog>
+    </div>
+  );
+}
+
 export default function MessageBubble({ message, own, grouped, roomId, privateAttachments, onAction, onCopy }: Props) {
   if (message.message_type === 'system') return <p className="chat-system">{message.content}</p>;
   return (
@@ -25,17 +77,14 @@ export default function MessageBubble({ message, own, grouped, roomId, privateAt
       )}
       <div className="message-body">
         {!own && !grouped && <div className="message-name">{message.sender_name}</div>}
-        <div className="message-content">
+        <div className="message-content" onPointerUp={(event) => {
+          const target = event.target;
+          if (event.pointerType !== 'touch' || !(target instanceof Element) || !target.closest('.message-bubble') ||
+              target.closest('a, button, audio, video') || window.getSelection()?.toString()) return;
+          event.currentTarget.querySelector<HTMLButtonElement>('.message-options-button')?.click();
+        }}>
           {(onAction || onCopy) && !message.deleted_at && (
-            <div className="message-actions" role="group" aria-label="Message actions">
-              {onCopy && (
-                <button type="button" aria-label="Copy message" title="Copy message" onClick={onCopy}><Copy size={16} /></button>
-              )}
-              {onAction && message.message_type === 'text' && (
-                <button type="button" aria-label="Edit message" title="Edit message" onClick={() => onAction('edit')}><Pencil size={16} /></button>
-              )}
-              {onAction && <button type="button" aria-label="Delete message" title="Delete message" onClick={() => onAction('delete')}><Trash2 size={16} /></button>}
-            </div>
+            <MessageOptions own={own} editable={message.message_type === 'text'} onAction={onAction} onCopy={onCopy} />
           )}
           <div className={`message-bubble ${message.deleted_at ? 'message-deleted' : message.message_type === 'text' && emojiOnly.test(message.content) ? 'emoji-message' : ''}`}>
             {message.deleted_at ? <p>Message deleted</p> :

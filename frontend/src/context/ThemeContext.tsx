@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 
 interface ThemeContextValue {
   isDark: boolean;
@@ -6,30 +6,37 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
+// Earlier releases saved the system theme automatically. Save explicit choices separately.
+const themePreferenceKey = 'pc_theme_preference';
 
 function getInitialTheme(): boolean {
-  const stored = localStorage.getItem('pc_theme');
-  if (stored) return stored === 'dark';
-  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  try {
+    return localStorage.getItem(themePreferenceKey) !== 'light';
+  } catch {
+    return true;
+  }
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [isDark, setIsDark] = useState<boolean>(() => getInitialTheme());
 
-  useEffect(() => {
-    const root = document.documentElement;
-    if (isDark) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    localStorage.setItem('pc_theme', isDark ? 'dark' : 'light');
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isDark ? '#10281f' : '#e3f0e9');
   }, [isDark]);
 
   const value = useMemo(
     () => ({
       isDark,
-      toggleTheme: () => setIsDark((prev) => !prev),
+    toggleTheme: () => {
+      const next = !isDark;
+      setIsDark(next);
+      try {
+        localStorage.setItem(themePreferenceKey, next ? 'dark' : 'light');
+      } catch {
+        // The theme remains available for the current page.
+      }
+    },
     }),
     [isDark]
   );
