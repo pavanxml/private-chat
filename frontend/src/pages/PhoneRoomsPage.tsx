@@ -123,15 +123,6 @@ export default function PhoneRoomsPage() {
     });
   }
 
-  function joinRoom() {
-    if (!token || !room) return;
-    void perform(async () => {
-      const credentials = invite ?? await createRoomInvite(token, room.id);
-      setInvite(credentials);
-      navigate(credentials.joinUrl);
-    });
-  }
-
   function removeRoom() {
     if (!token || !room) return;
     void perform(async () => {
@@ -191,10 +182,7 @@ export default function PhoneRoomsPage() {
                 <span><Hash size={15} aria-hidden="true" /> {room.room_code}{room.status === 'closed' ? ' · Closed' : ''}</span>
               </div>
               {room.status === 'open' && (
-                <div className="grid grid-cols-2 gap-2">
-                  <Button type="button" disabled={busy} onClick={joinRoom}>Join chat</Button>
-                  <Button type="button" variant="secondary" disabled={busy} onClick={shareRoom}>Share invite</Button>
-                </div>
+                <Button type="button" disabled={busy} onClick={shareRoom}>Room invite</Button>
               )}
               <Button type="button" variant="ghost" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete room</Button>
             </>
@@ -202,7 +190,8 @@ export default function PhoneRoomsPage() {
           <Button type="button" variant="ghost" disabled={busy || checkingRoom} onClick={signOut}>Sign out of room management</Button>
         </div>
       )}
-      <CredentialResultModal credential={showInvite ? invite : null} onClose={() => setShowInvite(false)} />
+      <CredentialResultModal credential={showInvite ? invite : null} onClose={() => setShowInvite(false)}
+        onJoin={(url) => navigate(url)} />
       <Modal isOpen={confirmDelete && !!room} title="Delete your room?" onClose={() => { if (!busy) setConfirmDelete(false); }}
         footer={<>
           <Button type="button" variant="secondary" disabled={busy} onClick={() => setConfirmDelete(false)}>Cancel</Button>

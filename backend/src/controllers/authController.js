@@ -125,7 +125,10 @@ async function joinRoomInvite(req, res, next) {
     const displayName = normalizeDisplayName(req.body?.displayName);
     if (!displayName) throw new AppError(displayNameError, 400);
     const invalid = new AppError('This invite is invalid or expired. Ask the room owner for a new one.', 401);
-    const { inviteToken, roomCode } = req.body;
+    const { inviteToken, roomCode, password } = req.body;
+    if (typeof password !== 'string' || !password || Buffer.byteLength(password) > 72) {
+      throw new AppError('Enter the password shared with your invite link.', 400);
+    }
     if (typeof inviteToken !== 'string' || inviteToken.length > 1024 || typeof roomCode !== 'string') throw invalid;
     let invite;
     try {
@@ -135,14 +138,17 @@ async function joinRoomInvite(req, res, next) {
     }
     if (invite.role !== 'room_invite' || invite.roomCode !== roomCode.toUpperCase()) throw invalid;
     const { rows: [room] } = await pool.query(
-      `SELECT r.id, r.room_code, r.name, c.id AS credential_id, c.username
+      `SELECT r.id, r.room_code, r.name, c.id AS credential_id, c.username, c.password_hash
        FROM chat_rooms r JOIN temporary_credentials c ON c.room_id = r.id
        WHERE r.id = $1 AND r.room_code = $2 AND r.status = 'open' AND c.id = $3 AND c.is_active
          AND (c.expires_at IS NULL OR c.expires_at > NOW())`,
       [invite.roomId, invite.roomCode, invite.sub]
     );
     if (!room) throw invalid;
-    return startGuestSession(res, room, { id: room.credential_id, username: room.username }, displayName);
+    if (!await bcrypt.compare(password, room.password_hash)) {
+      throw new AppError('That room password is incorrect.', 401);
+    }
+    return startGuestSession(res, room, { id: room.credential_id, username: room.username ?? displayName }, displayName);
   } catch (error) {
     return next(error);
   }

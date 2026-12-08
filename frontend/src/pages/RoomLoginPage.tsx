@@ -1,21 +1,54 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Hash, LockKeyhole, MessageCirclePlus, UserRound } from 'lucide-react';
+import { Link2, LockKeyhole, MessageCirclePlus, UserRound } from 'lucide-react';
 import { SignInError, SignInField, SignInLayout, SignInSubmit } from '@/components/SignInLayout';
-import { joinRoomInvite, roomLogin } from '@/api/auth';
+import { joinRoomInvite } from '@/api/auth';
 import { extractErrorMessage } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 
 export default function RoomLoginPage() {
-  const { roomCode: invite } = useParams<{ roomCode?: string }>();
+  const { roomCode } = useParams<{ roomCode?: string }>();
   const { hash, key } = useLocation();
-  const inviteToken = invite ? new URLSearchParams(hash.slice(1)).get('invite') : null;
-  return <RoomSignIn key={key} invite={invite} inviteToken={inviteToken} />;
+  const inviteToken = new URLSearchParams(hash.slice(1)).get('invite');
+  if (!roomCode || !inviteToken) return <OpenRoomInvite />;
+  return <RoomSignIn key={key} roomCode={roomCode} inviteToken={inviteToken} />;
 }
 
-function RoomSignIn({ invite, inviteToken }: { invite?: string; inviteToken: string | null }) {
-  const [code, setCode] = useState(invite?.toUpperCase() || '');
-  const [username, setUsername] = useState('');
+function OpenRoomInvite() {
+  const [link, setLink] = useState('');
+  const [error, setError] = useState('');
+  const navigate = useNavigate();
+
+  function openInvite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    try {
+      const url = new URL(link.trim(), window.location.origin);
+      const token = new URLSearchParams(url.hash.slice(1)).get('invite');
+      if (url.origin === window.location.origin && /^\/chat\/[a-z0-9]{1,16}\/?$/i.test(url.pathname) && token) {
+        navigate(url.pathname + url.hash, { replace: true });
+        return;
+      }
+    } catch {
+      // Invalid URLs show the same message as incomplete or unrelated links.
+    }
+    setError('Paste the full Private Chat invite link from the room owner.');
+  }
+
+  return (
+    <SignInLayout title="Join a room" description="Open your room invite link and have its password ready.">
+      <form className="sign-in-form" onSubmit={openInvite}>
+        <SignInField icon={Link2} label="Invite link" name="inviteLink" required value={link}
+          onChange={(event) => { setLink(event.target.value); setError(''); }}
+          inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={2048} placeholder="Paste your invite link" />
+        <SignInError message={error} />
+        <SignInSubmit loading={false} label="Open invite" />
+      </form>
+      <Link className="sign-in-room-link" to="/my-room"><MessageCirclePlus size={17} aria-hidden="true" /> Create or manage my room</Link>
+    </SignInLayout>
+  );
+}
+
+function RoomSignIn({ roomCode, inviteToken }: { roomCode: string; inviteToken: string }) {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -27,23 +60,15 @@ function RoomSignIn({ invite, inviteToken }: { invite?: string; inviteToken: str
     event.preventDefault();
     if (loading) return;
 
-    const roomCode = code.trim().toUpperCase();
     const displayName = name.trim();
     if (!displayName) {
       setError('Enter the name you want room members to see.');
       return;
     }
-    if (!roomCode || (!inviteToken && (!username.trim() || !password))) {
-      setError('Enter the room code, username, and password from your invite.');
-      return;
-    }
-
     setError('');
     setLoading(true);
     try {
-      const result = inviteToken
-        ? await joinRoomInvite(roomCode, inviteToken, displayName)
-        : await roomLogin(roomCode, username.trim(), password, displayName);
+      const result = await joinRoomInvite(roomCode, inviteToken, displayName, password);
       loginGuest({
         token: result.token,
         username: result.username,
@@ -61,26 +86,15 @@ function RoomSignIn({ invite, inviteToken }: { invite?: string; inviteToken: str
   }
 
   return (
-    <SignInLayout title="Join a room" description={inviteToken
-      ? 'Choose the name that people in this room will see.'
-      : 'Enter your name and the details from your room invite.'}>
+    <SignInLayout title="Join a room" description="Enter your display name and the password shared with this invite.">
       <form className="sign-in-form" onSubmit={submit}>
         <SignInField icon={UserRound} label="Your name" name="displayName" required value={name}
           onChange={(event) => setName(event.target.value)} autoComplete="nickname" maxLength={64} placeholder="Enter your name" />
-        {!inviteToken && <>
-          <SignInField icon={Hash} label="Room code" name="roomCode" required value={code}
-            onChange={(event) => setCode(event.target.value.toUpperCase())}
-            autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={16} placeholder="e.g. ABCD123" />
-          <SignInField icon={UserRound} label="Invite username" name="username" required value={username}
-            onChange={(event) => setUsername(event.target.value)} autoComplete="username" autoCapitalize="none"
-            spellCheck={false} maxLength={64} placeholder="Username from your invite" />
-          <SignInField icon={LockKeyhole} label="Invite password" name="password" type="password" required value={password}
-            onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="Password from your invite" />
-        </>}
+        <SignInField icon={LockKeyhole} label="Room password" name="password" type="password" required value={password}
+          onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" maxLength={72} placeholder="Password from the room owner" />
         <SignInError message={error} />
         <SignInSubmit loading={loading} label="Join chat" waiting="Joining…" />
       </form>
-      {!invite && <Link className="sign-in-room-link" to="/my-room"><MessageCirclePlus size={17} aria-hidden="true" /> Create or manage my room</Link>}
     </SignInLayout>
   );
 }

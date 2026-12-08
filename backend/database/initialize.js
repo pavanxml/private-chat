@@ -37,13 +37,20 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
       ) AS media_ready,
       to_regclass('idx_chat_rooms_phone_owner') IS NOT NULL AS phone_rooms_ready,
       to_regclass('phone_verifications') IS NOT NULL AS phone_verifications_ready,
-      to_regclass('room_guest_profiles') IS NOT NULL AS room_guest_profiles_ready
+      to_regclass('room_guest_profiles') IS NOT NULL AS room_guest_profiles_ready,
+      EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('temporary_credentials') AND attname = 'username' AND attnotnull
+      ) AS legacy_invite_username_required
     `);
     if (!state.base_ready) {
       const schema = await fs.readFile(path.join(__dirname, 'schema.sql'), 'utf8');
       await client.query(schema);
     }
     if (!state.media_ready) await ensureMedia(client);
+    if (state.legacy_invite_username_required) {
+      await client.query('ALTER TABLE temporary_credentials ALTER COLUMN username DROP NOT NULL');
+    }
     if (!state.phone_rooms_ready) {
       await client.query(`
         ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS owner_phone_key CHAR(64);

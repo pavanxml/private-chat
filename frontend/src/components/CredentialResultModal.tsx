@@ -6,15 +6,16 @@ import type { GeneratedCredential } from '@/types';
 interface CredentialResultModalProps {
   credential: GeneratedCredential | null;
   onClose: () => void;
+  onJoin?: (url: string) => void;
 }
 
-export default function CredentialResultModal({ credential, onClose }: CredentialResultModalProps) {
+export default function CredentialResultModal({ credential, onClose, onJoin }: CredentialResultModalProps) {
   const { showToast } = useToast();
 
   if (!credential) return null;
 
   const fullUrl = `${window.location.origin}${credential.joinUrl}`;
-  const shareText = `Join Private Chat\n${fullUrl}\nRoom code: ${credential.roomCode}\nUsername: ${credential.username}\nPassword: ${credential.password}`;
+  const shareText = `Join Private Chat\n${fullUrl}\nRoom password: ${credential.password}`;
 
   const copyToClipboard = async (text: string, label: string) => {
     try {
@@ -29,12 +30,11 @@ export default function CredentialResultModal({ credential, onClose }: Credentia
     <Modal isOpen={!!credential} onClose={onClose} title="Room invite">
       <div className="flex flex-col gap-3">
         <p className="text-sm text-[color:var(--muted)]">
-          Share the invite link with the people you want in the room. They only need to enter their name.
+          Share the invite link and room password with the people you want to join.
         </p>
 
-        <FieldRow label="URL" value={fullUrl} onCopy={() => copyToClipboard(fullUrl, 'URL')} />
-        <FieldRow label="Username" value={credential.username} onCopy={() => copyToClipboard(credential.username, 'Username')} />
-        <FieldRow label="Password" value={credential.password} onCopy={() => copyToClipboard(credential.password, 'Password')} />
+        <FieldRow label="Invite link" value={fullUrl} onCopy={() => copyToClipboard(fullUrl, 'Invite link')} />
+        <FieldRow label="Room password" value={credential.password} onCopy={() => copyToClipboard(credential.password, 'Room password')} />
 
         <Button variant="secondary" className="mt-2 w-full" onClick={() => copyToClipboard(shareText, 'All details')}>
           Copy invite
@@ -46,6 +46,7 @@ export default function CredentialResultModal({ credential, onClose }: Credentia
             });
           }}>Share invite</Button>
         )}
+        {onJoin && <Button variant="ghost" onClick={() => onJoin(credential.joinUrl)}>Open join page</Button>}
       </div>
     </Modal>
   );

@@ -51,7 +51,7 @@ export default function ManageRoomModal({ room, onClose }: ManageRoomModalProps)
   const handleRevoke = async (credId: number) => {
     try {
       await revokeCredential(credId);
-      showToast('Credential revoked.', 'success');
+      showToast('Invite revoked.', 'success');
       loadData();
     } catch (err) {
       showToast(extractErrorMessage(err), 'error');
@@ -61,7 +61,7 @@ export default function ManageRoomModal({ room, onClose }: ManageRoomModalProps)
   const handleDeleteCred = async (credId: number) => {
     try {
       await deleteCredential(credId);
-      showToast('Credential deleted.', 'success');
+      showToast('Invite deleted.', 'success');
       loadData();
     } catch (err) {
       showToast(extractErrorMessage(err), 'error');
@@ -97,10 +97,10 @@ export default function ManageRoomModal({ room, onClose }: ManageRoomModalProps)
 
         <section>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[color:var(--muted)]">
-            Credentials ({credentials.length})
+            Invites ({credentials.length})
           </h3>
           {!loading && credentials.length === 0 && (
-            <p className="text-sm text-[color:var(--muted)]">No credentials generated yet.</p>
+            <p className="text-sm text-[color:var(--muted)]">No invites yet.</p>
           )}
           <div className="flex flex-col gap-1.5">
             {credentials.map((c) => (
@@ -109,7 +109,7 @@ export default function ManageRoomModal({ room, onClose }: ManageRoomModalProps)
                 className="flex items-center justify-between gap-2 rounded-lg bg-[var(--panel)] px-3 py-2 text-sm"
               >
                 <div className="min-w-0">
-                  <p className="truncate">{c.username}</p>
+                  <p className="truncate">Invite #{c.id}</p>
                   <p className="text-xs text-[color:var(--muted)]">
                     {c.is_active === false ? 'Revoked' : 'Active'} · created{' '}
                     {format(new Date(c.created_at), 'MMM d, h:mm a')}

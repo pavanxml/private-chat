@@ -2,12 +2,12 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const env = require('../config/env');
-const { generateUsername, generatePassword } = require('../utils/generateId');
+const { generatePassword } = require('../utils/generateId');
 const { AppError } = require('../middleware/errorHandler');
 
 /**
  * POST /api/rooms/:id/credentials
- * Admin generates a new temporary username/password pair for a room.
+ * Generates a link and password for a room invite.
  * Body: { expiresInHours? } (optional; defaults to setting or no expiry)
  */
 async function generateCredentials(req, res, next) {
@@ -21,7 +21,6 @@ async function generateCredentials(req, res, next) {
       throw new AppError('Cannot generate credentials for a closed room.', 400);
     }
 
-    const username = generateUsername();
     const plainPassword = generatePassword();
     const passwordHash = await bcrypt.hash(plainPassword, env.BCRYPT_SALT_ROUNDS);
 
@@ -30,10 +29,10 @@ async function generateCredentials(req, res, next) {
       : null;
 
     const result = await pool.query(
-      `INSERT INTO temporary_credentials (room_id, username, password_hash, expires_at)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, username, expires_at, created_at`,
-      [id, username, passwordHash, expiresAt]
+      `INSERT INTO temporary_credentials (room_id, password_hash, expires_at)
+       VALUES ($1, $2, $3)
+       RETURNING id, expires_at, created_at`,
+      [id, passwordHash, expiresAt]
     );
     const roomCode = roomResult.rows[0].room_code;
     const inviteToken = jwt.sign(
@@ -42,12 +41,11 @@ async function generateCredentials(req, res, next) {
       expiresInHours ? { expiresIn: Math.round(expiresInHours * 3600) } : {}
     );
 
-    return res.status(201).json({
+    return res.set('Cache-Control', 'no-store').status(201).json({
       success: true,
       data: {
         id: result.rows[0].id,
         roomCode,
-        username: result.rows[0].username,
         password: plainPassword, // returned once, in plaintext, for the admin to share
         expiresAt: result.rows[0].expires_at,
         joinUrl: `/chat/${roomCode}#invite=${inviteToken}`,

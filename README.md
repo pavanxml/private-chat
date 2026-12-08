@@ -1,9 +1,9 @@
 # Private Chat
 
 A private, temporary, admin-controlled chat platform. There is **no public registration** —
-only a single Admin exists. The Admin creates chat rooms and generates temporary
-username/password credentials that guests use to join. Multiple guests can share the
-same credential set. Everything (rooms, credentials, messages, presence) lives in
+only a single Admin exists. The Admin creates chat rooms and generates password-protected
+invites that guests use to join. Multiple guests can share the same invite.
+Everything (rooms, invites, messages, presence) lives in
 PostgreSQL, and messaging happens in real time over Socket.IO.
 
 ---
@@ -114,7 +114,7 @@ npm run dev     # starts on http://localhost:5173, proxies /api and /socket.io t
 ```
 
 Open http://localhost:5173, log in as admin at `/admin/login`, create a room, and
-generate credentials to share with guests.
+create an invite to share with guests.
 
 ---
 
@@ -122,19 +122,19 @@ generate credentials to share with guests.
 
 **Admin flow**
 1. Admin logs in at `/admin/login` with the one seeded account.
-2. From `/admin/dashboard`, the Admin creates chat rooms, generates temporary
-   username/password pairs (with optional expiry), views online users, removes
+2. From `/admin/dashboard`, the Admin creates chat rooms, creates password-protected
+   invites with optional expiry, views online users, removes
    users, clears chat history, closes/reopens/deletes rooms.
-3. Generated credentials are shown **once** in a modal (copy button provided) —
-   the plaintext password is never stored, only its bcrypt hash.
+3. Copy the invite link and room password from the invite dialog. The backend stores
+   the bcrypt hash of the password.
 
 **Guest flow**
-1. Guest opens the shared URL (e.g. `https://yourapp.com/chat/ABCD123`).
-2. Enters the room code (pre-filled from the URL), username, and password.
+1. Guest opens the full invite link provided by the room owner.
+2. Enters their display name and the room password.
 3. On success, receives a short-lived guest JWT and is redirected into the live
    chat room, connecting over Socket.IO for real-time messaging, typing
    indicators, and presence.
-4. Multiple guests can log in with the *same* credential set simultaneously.
+4. Multiple guests can join with the same invite link and password.
 
 ---
 

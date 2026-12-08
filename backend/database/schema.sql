@@ -33,13 +33,13 @@ CREATE INDEX IF NOT EXISTS idx_chat_rooms_room_code ON chat_rooms(room_code);
 CREATE INDEX IF NOT EXISTS idx_chat_rooms_status ON chat_rooms(status);
 
 -- ------------------------------------------------------------
--- TEMPORARY CREDENTIALS — username/password pairs tied to a room
+-- TEMPORARY CREDENTIALS — password-protected room invites
 -- Multiple concurrent users can share one credential set.
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS temporary_credentials (
     id              SERIAL PRIMARY KEY,
     room_id         INTEGER      NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
-    username        VARCHAR(64)  NOT NULL,
+    username        VARCHAR(64),                       -- populated for legacy username-based logins
     password_hash   TEXT         NOT NULL,
     expires_at      TIMESTAMPTZ,                          -- NULL = no expiry
     is_active       BOOLEAN      NOT NULL DEFAULT TRUE,

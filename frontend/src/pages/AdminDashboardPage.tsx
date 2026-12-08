@@ -225,11 +225,10 @@ export default function AdminDashboardPage() {
         </form>
       </Modal>
 
-      {/* Generate Credentials Modal */}
       <Modal
         isOpen={!!credentialTargetRoom}
         onClose={() => setCredentialTargetRoom(null)}
-        title={`Generate Credentials · ${credentialTargetRoom?.name ?? ''}`}
+        title={`Create invite · ${credentialTargetRoom?.name ?? ''}`}
       >
         <form onSubmit={handleGenerateCredentials} className="flex flex-col gap-4">
           <Input
@@ -242,10 +241,10 @@ export default function AdminDashboardPage() {
             onChange={(e) => setExpiryHours(e.target.value)}
           />
           <p className="text-xs text-[color:var(--muted)]">
-            A random username and password will be generated. Multiple guests can use the same credentials at once.
+            Share the same invite link and password with everyone you want in the room.
           </p>
           <Button type="submit" isLoading={generatingCred} className="w-full">
-            Generate
+            Create invite
           </Button>
         </form>
       </Modal>
@@ -282,7 +281,7 @@ export default function AdminDashboardPage() {
         }
       >
         <p className="text-sm text-[color:var(--muted)]">
-          This will permanently delete <strong>{confirmDeleteRoom?.name}</strong>, all its credentials, and its
+          This will permanently delete <strong>{confirmDeleteRoom?.name}</strong>, all its invites, and its
           entire chat history. This action cannot be undone.
         </p>
       </Modal>

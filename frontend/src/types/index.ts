@@ -18,7 +18,6 @@ export interface ChatRoom {
 
 export interface Credential {
   id: number;
-  username: string;
   expires_at: string | null;
   is_active?: boolean;
   created_at: string;

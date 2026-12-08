@@ -17,15 +17,10 @@ function generateRoomCode(length = 7) {
   return randomFromAlphabet(UPPER_ALPHANUMERIC, length);
 }
 
-/** Generates a temporary username like "guest7f3k2q". */
-function generateUsername(prefix = 'guest') {
-  return `${prefix}${randomFromAlphabet(LOWER_ALPHANUMERIC, 6)}`;
-}
-
 /** Generates a temporary password, e.g. "k3n9pQ2x". */
 function generatePassword(length = 10) {
   const alphabet = LOWER_ALPHANUMERIC + LOWER_ALPHANUMERIC.toUpperCase() + '23456789';
   return randomFromAlphabet(alphabet, length);
 }
 
-module.exports = { generateRoomCode, generateUsername, generatePassword };
+module.exports = { generateRoomCode, generatePassword };
