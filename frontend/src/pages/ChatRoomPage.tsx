@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowDown, AudioLines, Bell, BellOff, LogOut, MessageCircle, Phone, Search, Users, Video, X } from 'lucide-react';
-import ThemeToggle from '@/components/ThemeToggle';
+import ChatSettings, { getAvatarInitials, useChatAppearance } from '@/components/ChatSettings';
 import MessageBubble from '@/components/MessageBubble';
 import MessageInput from '@/components/MessageInput';
 import CallPanel from '@/components/CallPanel';
@@ -33,6 +33,7 @@ function Room({ session }: { session: Guest }) {
   const { logout } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const { appearance, update } = useChatAppearance(session.username);
   const [panel, setPanel] = useState(false);
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState('');
@@ -92,7 +93,7 @@ function Room({ session }: { session: Guest }) {
   };
 
   return (
-    <div className="room-page">
+    <div className="room-page" data-chat-theme={appearance.theme}>
       <main className="room-main">
         <header className="room-header">
           <div className="room-title"><span className="room-hash"><MessageCircle size={22} /></span><div><h1>{session.roomName}</h1>
@@ -104,13 +105,18 @@ function Room({ session }: { session: Guest }) {
             <button className="chat-icon" disabled={!canCall} aria-label="Start audio call" title="Start audio call" onClick={() => startCall('audio')}><Phone size={19} /></button>
             <button className="chat-icon" disabled={!canCall} aria-label="Start video call" title="Start video call" onClick={() => startCall('video')}><Video size={21} /></button>
             <button className="chat-icon people-toggle" aria-label="Participants" title="Participants" aria-expanded={panel} onClick={() => setPanel(!panel)}><Users size={19} /></button>
-            {alerts.supported && <button className="chat-icon notifications-button" aria-label={alerts.mode ? 'Turn room notifications off' : 'Turn room notifications on'}
-              title={alerts.mode === 'open' ? 'Alerts on while this tab is open' : 'Room notifications'} aria-pressed={Boolean(alerts.mode)}
-              disabled={alerts.working} onClick={() => void alerts.toggle().catch(error)}>
-              {alerts.mode ? <Bell size={18} /> : <BellOff size={18} />}
-            </button>}
-            <ThemeToggle />
-            <button className="chat-icon" aria-label="Leave room" title="Leave room" onClick={leaveWithCleanup}><LogOut size={19} /></button>
+            <ChatSettings username={session.username} appearance={appearance} update={update}>
+              {alerts.supported && (
+                <button type="button" className="chat-setting-toggle" aria-pressed={Boolean(alerts.mode)}
+                  disabled={alerts.working} onClick={() => void alerts.toggle().catch(error)}>
+                  {alerts.mode ? <Bell size={18} aria-hidden="true" /> : <BellOff size={18} aria-hidden="true" />}
+                  Room notifications <span>{alerts.mode ? 'On' : 'Off'}</span>
+                </button>
+              )}
+              <button type="button" className="chat-setting-toggle chat-settings-leave" onClick={leaveWithCleanup}>
+                <LogOut size={18} aria-hidden="true" /> Leave room
+              </button>
+            </ChatSettings>
           </div>
         </header>
         {search && (
@@ -158,7 +164,7 @@ function Room({ session }: { session: Guest }) {
         <div className="participant-list">{members.map((member, index) => {
           const self = member.id ? member.id === socket?.id : member.name === session.username;
           return <div className="participant" key={member.id || index}>
-            <div className="avatar">{member.name.slice(0, 2)}</div>
+            <div className="avatar" data-avatar-color={self ? appearance.color : undefined} aria-hidden="true">{getAvatarInitials(member.name)}</div>
             <div className="participant-label"><strong>{member.name}{self ? ' (you)' : ''}</strong><small><span className="online-dot" /> Online</small></div>
             {!self && features.calls && <div className="participant-actions">
               <button className="chat-icon" aria-label={`Audio call ${member.name}`} disabled={Boolean(calls.call)} onClick={() => { setPanel(false); void calls.start(member, 'audio'); }}><Phone size={15} /></button>

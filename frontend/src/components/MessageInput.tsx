@@ -3,6 +3,14 @@ import { AudioLines, Mic, Paperclip, Send, Smile, Square, Trash2 } from 'lucide-
 import { useTheme } from '@/context/ThemeContext';
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
+const quickEmojis = [
+  { symbol: '😀', label: 'Grinning face' },
+  { symbol: '❤️', label: 'Red heart' },
+  { symbol: '👍', label: 'Thumbs up' },
+  { symbol: '😂', label: 'Laughing face' },
+  { symbol: '👋', label: 'Waving hand' },
+  { symbol: '🎉', label: 'Party popper' },
+];
 const voiceLimit = 90;
 const voiceFormats = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'];
 
@@ -64,6 +72,20 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
     if (showEmoji) document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
   }, [showEmoji]);
+
+  const insertEmoji = (emoji: string) => {
+    const field = textRef.current;
+    const start = field?.selectionStart ?? value.length;
+    const end = field?.selectionEnd ?? start;
+    const draft = value.slice(0, start) + emoji + value.slice(end);
+    if (draft.length > 4000) return;
+    setValue(draft);
+    setShowEmoji(false);
+    requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
 
   const perform = async (task: () => Promise<void>) => {
     setPending(true);
@@ -165,10 +187,19 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
             }} />
           <div className="emoji-control" ref={pickerRef}>
             <button className="chat-icon" aria-label="Choose an emoji" aria-expanded={showEmoji} onClick={() => setShowEmoji(!showEmoji)}><Smile size={19} /></button>
-            {showEmoji && <div className="emoji-popover"><Suspense fallback={<p>Loading emoji…</p>}><EmojiPicker height={320} width="min(310px, calc(100vw - 30px))"
-              theme={(isDark ? 'dark' : 'light') as never} onEmojiClick={({ emoji }) => {
-                setValue((draft) => (draft + emoji).slice(0, 4000)); setShowEmoji(false); textRef.current?.focus();
-              }} /></Suspense></div>}
+            {showEmoji && (
+              <div className="emoji-popover">
+                <div className="emoji-shortcuts" role="group" aria-label="Quick emojis">
+                  {quickEmojis.map(({ symbol, label }) => (
+                    <button key={label} type="button" aria-label={label} onClick={() => insertEmoji(symbol)}>{symbol}</button>
+                  ))}
+                </div>
+                <Suspense fallback={<p>Loading emoji…</p>}>
+                  <EmojiPicker height={320} width="min(310px, calc(100vw - 30px))"
+                    theme={(isDark ? 'dark' : 'light') as never} onEmojiClick={({ emoji }) => insertEmoji(emoji)} />
+                </Suspense>
+              </div>
+            )}
           </div>
           <button className="chat-icon" aria-label="Record voice message" title={voiceEnabled ? 'Record voice message' : 'Voice messages unavailable'} disabled={!voiceEnabled || disabled || starting || pending} onClick={() => void record()}><Mic size={19} /></button>
           <button className="chat-send" aria-label="Send message" disabled={disabled || pending || !value.trim()} onClick={send}><Send size={18} /></button>
