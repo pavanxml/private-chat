@@ -138,13 +138,14 @@ html:has(.sign-in)::-webkit-scrollbar { display: none; }
   margin-top: 9px;
   padding: 7px 9px;
   border-radius: 9px;
-  color: var(--accent-ink);
+  color: var(--login-accent);
   font-size: 13px;
   font-weight: 650;
   text-align: center;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.sign-in-room-link:hover { background: var(--accent-soft); }
-.sign-in-room-link:focus-visible { outline: 2px solid var(--accent); }
+.sign-in-room-link:hover { background: #dff5ec; }
 .owner-room-summary {
   display: grid;
   gap: 4px;
