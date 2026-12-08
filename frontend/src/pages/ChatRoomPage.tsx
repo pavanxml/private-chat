@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowDown, AudioLines, Bell, BellOff, ChevronRight, Hash, LockKeyhole, LogOut, MessageCircle, Phone, Search, Users, Video, X } from 'lucide-react';
+import { ArrowDown, AudioLines, Bell, BellOff, LogOut, MessageCircle, Phone, Search, Users, Video, X } from 'lucide-react';
 import ThemeToggle from '@/components/ThemeToggle';
 import MessageBubble from '@/components/MessageBubble';
 import MessageInput from '@/components/MessageInput';
@@ -93,22 +93,9 @@ function Room({ session }: { session: Guest }) {
 
   return (
     <div className="room-page">
-      <aside className="room-nav">
-        <div className="brand"><span className="brand-mark"><MessageCircle size={22} /></span><strong>Private Chat</strong></div>
-        <div className="room-nav-body">
-          <span className="sidebar-label">Your room</span>
-          <div className="room-nav-active"><span className="room-hash"><Hash size={20} /></span><strong>{session.roomName}</strong><ChevronRight size={17} /></div>
-          <div className="room-nav-code"><LockKeyhole size={14} /> {session.roomCode}</div>
-        </div>
-        <div className="room-nav-user">
-          <div className="avatar">{session.username.slice(0, 2)}</div>
-          <div><strong>{session.username}</strong><small>Guest</small></div>
-          <button className="chat-icon" onClick={leaveWithCleanup} aria-label="Leave room" title="Leave room"><LogOut size={19} /></button>
-        </div>
-      </aside>
       <main className="room-main">
         <header className="room-header">
-          <div className="room-title"><span className="room-hash"><Hash size={22} /></span><div><h1>{session.roomName}</h1>
+          <div className="room-title"><span className="room-hash"><MessageCircle size={22} /></span><div><h1>{session.roomName}</h1>
             <p><span className={connected ? 'online-dot' : 'online-dot offline'} />{connected ? `${members.length} online` : 'Connecting…'}</p></div></div>
           <div className="room-tools">
             <button className="chat-icon" aria-label="Search messages" title="Search messages" aria-expanded={search} onClick={() => {
@@ -123,7 +110,7 @@ function Room({ session }: { session: Guest }) {
               {alerts.mode ? <Bell size={18} /> : <BellOff size={18} />}
             </button>}
             <ThemeToggle />
-            <button className="chat-icon mobile-leave" aria-label="Leave room" onClick={leaveWithCleanup}><LogOut size={19} /></button>
+            <button className="chat-icon" aria-label="Leave room" title="Leave room" onClick={leaveWithCleanup}><LogOut size={19} /></button>
           </div>
         </header>
         {search && (
