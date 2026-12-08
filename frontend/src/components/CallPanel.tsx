@@ -25,6 +25,18 @@ type Call = NonNullable<Controller['call']>;
 type RecordingNotice = Parameters<typeof useCallRecorder>[2];
 
 type Position = { x: number; y: number };
+const viewKey = 'pc_video_call_view';
+
+function readCallView(id: string) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(viewKey) ?? 'null') as {
+      id: string; mini: boolean; position: Position | null;
+    } | null;
+    return saved?.id === id ? saved : null;
+  } catch {
+    return null;
+  }
+}
 const directions = {
   ArrowLeft: { x: -1, y: 0 },
   ArrowRight: { x: 1, y: 0 },
@@ -38,13 +50,13 @@ function clampPosition(panel: HTMLElement, host: HTMLElement, { x, y }: Position
   return { x: clamp(x, host.clientWidth - panel.offsetWidth), y: clamp(y, host.clientHeight - panel.offsetHeight) };
 }
 
-function CallDuration() {
-  const started = useRef(Date.now());
-  const [seconds, setSeconds] = useState(0);
+function CallDuration({ startedAt }: { startedAt: number }) {
+  const elapsed = () => Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+  const [seconds, setSeconds] = useState(elapsed);
   useEffect(() => {
-    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - started.current) / 1000)), 1000);
+    const timer = window.setInterval(() => setSeconds(elapsed()), 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [startedAt]);
   const minutes = String(Math.floor(seconds / 60)).padStart(2, '0');
   return <time className="call-duration" dateTime={`PT${seconds}S`} aria-label="Call duration">
     {minutes}:{String(seconds % 60).padStart(2, '0')}
@@ -67,27 +79,32 @@ function CallButton({ label, onClick, tone, pressed, disabled, children }: {
 
 function CallCard({ call, controller, onRecordingNotice }: { call: Call; controller: Controller; onRecordingNotice: RecordingNotice }) {
   const { accept, end, toggle, screenShare } = controller;
-  const [floating, setFloating] = useState(false);
+  const [savedView] = useState(() => readCallView(call.id));
+  const [mini, setMini] = useState(savedView?.mini ?? false);
   const [nativeFullScreen, setNativeFullScreen] = useState(false);
   const [viewportFullScreen, setViewportFullScreen] = useState(false);
   const changingView = useRef(false);
-  const [position, setPosition] = useState<Position | null>(null);
+  const [position, setPosition] = useState<Position | null>(savedView?.position ?? null);
   const panelRef = useRef<HTMLElement>(null);
   const recorder = useCallRecorder(panelRef, controller.announceRecording, onRecordingNotice);
+  const stopRecording = recorder.stop;
   const handleRef = useRef<HTMLButtonElement>(null);
   const drag = useRef<{ id: number; start: Position; offset: Position } | null>(null);
   const video = call.mode === 'video';
-  const active = call.phase === 'connecting' || call.phase === 'connected';
+  const reconnecting = call.phase === 'reconnecting';
+  const active = call.phase === 'connecting' || call.phase === 'connected' || reconnecting;
   const incoming = call.phase === 'incoming';
   const showStage = video && active;
   const fullScreen = nativeFullScreen || viewportFullScreen;
-  const minimized = floating && !fullScreen;
+  const movable = showStage && !fullScreen;
+  const minimized = mini && movable;
   const sharing = Boolean(screenShare.stream);
   const preview = screenShare.stream ?? (call.cameraOff ? undefined : call.local);
   const status = {
     incoming: `Incoming ${call.mode} call`,
     calling: call.id ? `Calling · ${call.mode}` : 'Getting ready…',
     connecting: 'Connecting…',
+    reconnecting: 'Reconnecting…',
     connected: sharing ? 'Sharing your screen' : `${video ? 'Video' : 'Audio'} call connected`,
   }[call.phase];
 
@@ -98,10 +115,23 @@ function CallCard({ call, controller, onRecordingNotice }: { call: Call; control
     return () => document.removeEventListener('fullscreenchange', syncFullScreen);
   }, []);
 
+  useEffect(() => {
+    if (reconnecting) stopRecording();
+  }, [reconnecting, stopRecording]);
+
+  useEffect(() => {
+    if (!video || !call.id) return;
+    try {
+      sessionStorage.setItem(viewKey, JSON.stringify({ id: call.id, mini, position }));
+    } catch {
+      // The window stays movable when browser storage is blocked.
+    }
+  }, [call.id, mini, position, video]);
+
   useLayoutEffect(() => {
     const panel = panelRef.current;
     const host = panel?.parentElement;
-    if (!minimized || !panel || !host) return;
+    if (!movable || !panel || !host) return;
     const keepInView = () => setPosition((current) => {
       if (!current) return current;
       const clamped = clampPosition(panel, host, current);
@@ -112,7 +142,7 @@ function CallCard({ call, controller, onRecordingNotice }: { call: Call; control
     observer.observe(host);
     observer.observe(panel);
     return () => observer.disconnect();
-  }, [minimized]);
+  }, [minimized, movable]);
 
   function move(position: Position) {
     const panel = panelRef.current;
@@ -121,7 +151,8 @@ function CallCard({ call, controller, onRecordingNotice }: { call: Call; control
   }
 
   function beginDrag(event: PointerEvent<HTMLDivElement>) {
-    if (!minimized || event.button !== 0 || !event.isPrimary) return;
+    if (!movable || event.button !== 0 || !event.isPrimary) return;
+    if (event.target instanceof Element && event.target.closest('button:not(.call-drag-handle)')) return;
     const panel = panelRef.current;
     if (!panel) return;
     event.preventDefault();
@@ -153,18 +184,18 @@ function CallCard({ call, controller, onRecordingNotice }: { call: Call; control
     move({ x: panel.offsetLeft + step * direction.x, y: panel.offsetTop + step * direction.y });
   }
 
-  async function changeView(view: 'float' | 'full-screen') {
+  async function changeView(view: 'mini' | 'full-screen') {
     const panel = panelRef.current;
     if (!panel || changingView.current) return;
     changingView.current = true;
     try {
-      if (view === 'float' || fullScreen) {
+      if (view === 'mini' || fullScreen) {
         if (document.fullscreenElement === panel) {
           await document.exitFullscreen();
           setNativeFullScreen(false);
         }
         setViewportFullScreen(false);
-        if (view === 'float') setFloating((current) => fullScreen || !current);
+        if (view === 'mini') setMini((current) => fullScreen || !current);
         return;
       }
 
@@ -202,14 +233,14 @@ function CallCard({ call, controller, onRecordingNotice }: { call: Call; control
 
   return (
     <section ref={panelRef} className="call-panel" aria-label={video ? 'Video call' : 'Audio call'}
-      data-video={showStage} data-minimized={minimized} data-fullscreen={fullScreen}
+      data-video={showStage} data-movable={movable} data-minimized={minimized} data-fullscreen={fullScreen}
       role={fullScreen ? 'dialog' : undefined} aria-modal={fullScreen || undefined} onKeyDown={fullScreenKeys}
-      style={minimized && position ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' } : undefined}>
-      <div className="call-header">
-        <div className="call-person" onPointerDown={beginDrag} onPointerMove={moveDrag}
-          onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
-          {minimized && <button ref={handleRef} type="button" className="chat-icon call-drag-handle"
-            aria-label="Move floating call with arrow keys" title="Drag to move the call" onKeyDown={moveWithKeys}>
+      style={movable && position ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' } : undefined}>
+      <div className="call-header" onPointerDown={beginDrag} onPointerMove={moveDrag}
+        onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
+        <div className="call-person">
+          {movable && <button ref={handleRef} type="button" className="chat-icon call-drag-handle"
+            aria-label="Move call window with arrow keys" title="Drag to move the call" onKeyDown={moveWithKeys}>
             <GripVertical size={17} aria-hidden="true" />
           </button>}
           <span className="avatar call-avatar" aria-hidden="true">{getAvatarInitials(call.name)}</span>
@@ -219,14 +250,14 @@ function CallCard({ call, controller, onRecordingNotice }: { call: Call; control
           </div>
         </div>
         <div className="call-header-actions">
-          {call.phase === 'connected' && <CallDuration />}
+          {call.startedAt !== undefined && !incoming && <CallDuration startedAt={call.startedAt} />}
           {showStage && (
             <>
-              <button type="button" className="call-layout-button" aria-label={minimized ? 'Dock video call' : 'Float video call'}
-                title={minimized ? 'Dock video call' : 'Float video call'}
-                onClick={() => { void changeView('float').catch(() => {}); }}>
+              <button type="button" className="call-layout-button" aria-label={minimized ? 'Expand video call' : 'Mini window'}
+                title={minimized ? 'Expand video call' : 'Mini window'}
+                onClick={() => { void changeView('mini').catch(() => {}); }}>
                 {minimized ? <Maximize2 size={16} aria-hidden="true" /> : <PictureInPicture2 size={16} aria-hidden="true" />}
-                <span>{minimized ? 'Dock' : 'Float'}</span>
+                <span>{minimized ? 'Expand' : 'Mini window'}</span>
               </button>
               <button type="button" className="call-layout-button"
                 aria-label={fullScreen ? 'Exit full screen' : 'Full screen'} title={fullScreen ? 'Exit full screen' : 'Full screen'}
@@ -253,7 +284,7 @@ function CallCard({ call, controller, onRecordingNotice }: { call: Call; control
         <div className="call-stage">
           {call.remote
             ? <Media stream={call.remote} video />
-            : <div className="call-placeholder"><span className="avatar">{getAvatarInitials(call.name)}</span><span>Waiting for video</span></div>}
+            : <div className="call-placeholder"><span className="avatar">{getAvatarInitials(call.name)}</span><span>{reconnecting ? 'Restoring video' : 'Waiting for video'}</span></div>}
           {preview && (
             <div className="call-preview"><Media stream={preview} local video screen={sharing} /><span>{sharing ? 'Screen' : 'You'}</span></div>
           )}

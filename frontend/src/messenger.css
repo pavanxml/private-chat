@@ -289,7 +289,14 @@
   background: var(--surface);
   box-shadow: 0 12px 40px #10281f47;
 }
-.call-panel[data-video="true"][data-minimized="false"][data-fullscreen="false"] { width: min(100% - 2 * var(--room-gutter), 620px); }
+.call-panel[data-movable="true"] {
+  position: absolute;
+  right: var(--room-gutter);
+  bottom: 10px;
+  width: min(100% - 2 * var(--room-gutter), 620px);
+  max-height: min(68dvh, 500px, calc(100% - 16px));
+  margin: 0;
+}
 .call-header, .call-person, .call-header-actions { display: flex; align-items: center; }
 .call-header { justify-content: space-between; gap: 8px; padding: 12px 13px; }
 .call-person { gap: 8px; min-width: 0; }
@@ -312,18 +319,14 @@
   color: #eafff7;
 }
 .call-panel[data-minimized="true"] {
-  position: absolute;
-  right: var(--room-gutter);
-  bottom: 10px;
   width: min(276px, calc(100% - 16px));
-  max-height: calc(100% - 16px);
-  margin: 0;
   border-radius: 13px;
 }
 .call-panel[data-minimized="true"] .call-header { padding: 3px 5px; }
-.call-panel[data-minimized="true"] .call-person { flex: 1; gap: 4px; cursor: grab; touch-action: none; user-select: none; }
-.call-panel[data-minimized="true"] .call-person:active,
-.call-panel[data-minimized="true"] .call-person:active .call-drag-handle { cursor: grabbing; }
+.call-panel[data-movable="true"] .call-header { cursor: grab; touch-action: none; user-select: none; }
+.call-panel[data-movable="true"] .call-header:active,
+.call-panel[data-movable="true"] .call-header:active .call-drag-handle { cursor: grabbing; }
+.call-panel[data-minimized="true"] .call-person { gap: 4px; }
 .call-drag-handle { min-width: 30px; padding: 0; cursor: grab; }
 .call-panel[data-minimized="true"] .call-avatar { display: none; }
 .call-panel[data-minimized="true"] .call-person strong { font-size: 13px; }
@@ -391,6 +394,7 @@
   .call-panel[data-video="true"] .call-avatar { display: none; }
   .call-panel[data-video="true"] .call-header { gap: 5px; padding-inline: 5px; }
   .call-layout-button { padding-inline: 5px; }
+  .call-layout-button span { display: none; }
   .room-title .room-hash { display: none; }
   .room-title h1 { font-size: 14px; }
   .composer-row .chat-icon { min-width: 30px; padding: 0 5px; }

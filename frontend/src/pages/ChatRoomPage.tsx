@@ -77,10 +77,10 @@ function Room({ session }: { session: Guest }) {
   const onlineSenders = new Set(members.flatMap(({ id, presenceId }) => presenceId ? [presenceId, id] : [id]).filter(Boolean));
   const displayMessages = useVisibleMessages(messages);
   const isOwnMessage = useMessageOwnership(session.roomId, session.username, socket?.id, members);
-  const calls = useRoomCall(socket, features.iceServers, reportCallError);
+  const calls = useRoomCall(socket, session.roomId, reportCallError);
   const peerRecording = calls.call?.peerRecording;
   const alerts = useRoomNotifications(socket, session.roomId, session.roomCode, session.token);
-  const leaveWithCleanup = () => { void alerts.disable().catch(() => {}); leave(); };
+  const leaveWithCleanup = () => { calls.end(); void alerts.disable().catch(() => {}); leave(); };
   const others = members.filter((member) => member.id !== socket?.id);
   const canCall = features.calls && connected && !calls.call && others.some(({ id }) => Boolean(id));
   useEffect(() => {

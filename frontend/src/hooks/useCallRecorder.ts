@@ -28,11 +28,13 @@ export function useCallRecorder(panel: RefObject<HTMLElement>, onRecordingChange
   const [state, setState] = useState<'idle' | 'starting' | 'recording' | 'saving'>('idle');
   const recording = useRef<MediaRecorder>();
   const pending = useRef(false);
+  const cancelStart = useRef(false);
   const mounted = useRef(false);
   const format = typeof MediaRecorder !== 'undefined' && formats.find((type) => MediaRecorder.isTypeSupported(type));
   const supported = Boolean(format && typeof HTMLCanvasElement.prototype.captureStream === 'function');
 
   const stop = useCallback(() => {
+    cancelStart.current = true;
     const recorder = recording.current;
     if (recorder && recorder.state !== 'inactive') {
       recorder.stop();
@@ -51,6 +53,7 @@ export function useCallRecorder(panel: RefObject<HTMLElement>, onRecordingChange
   async function start(local: MediaStream, remote: MediaStream) {
     if (!format || !supported || recording.current || pending.current || !panel.current) return;
     pending.current = true;
+    cancelStart.current = false;
     setState('starting');
     let canvasStream: MediaStream | undefined;
     let audio: AudioContext | undefined;
@@ -88,7 +91,11 @@ export function useCallRecorder(panel: RefObject<HTMLElement>, onRecordingChange
         mixedAudio = mix.stream;
         for (const track of audioTracks) audio.createMediaStreamSource(new MediaStream([track])).connect(mix);
         await audio.resume();
-        if (!mounted.current) { release(); return; }
+        if (!mounted.current || cancelStart.current) {
+          release();
+          if (mounted.current) setState('idle');
+          return;
+        }
         for (const track of mix.stream.getAudioTracks()) canvasStream.addTrack(track);
       }
       const recorder = new MediaRecorder(canvasStream, { mimeType: format, videoBitsPerSecond: 1300000 });
@@ -96,8 +103,9 @@ export function useCallRecorder(panel: RefObject<HTMLElement>, onRecordingChange
       let failed = false;
       recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data); };
       recorder.onstart = () => {
+        if (!mounted.current || recorder.state !== 'recording') return;
         onRecordingChange(true);
-        if (mounted.current && recorder.state === 'recording') setState('recording');
+        setState('recording');
       };
       recorder.onerror = () => { failed = true; };
       recorder.onstop = () => {
