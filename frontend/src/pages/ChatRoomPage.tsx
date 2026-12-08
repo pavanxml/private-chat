@@ -78,10 +78,14 @@ function Room({ session }: { session: Guest }) {
   const displayMessages = useVisibleMessages(messages);
   const isOwnMessage = useMessageOwnership(session.roomId, session.username, socket?.id, members);
   const calls = useRoomCall(socket, features.iceServers, reportCallError);
+  const peerRecording = calls.call?.peerRecording;
   const alerts = useRoomNotifications(socket, session.roomId, session.roomCode, session.token);
   const leaveWithCleanup = () => { void alerts.disable().catch(() => {}); leave(); };
   const others = members.filter((member) => member.id !== socket?.id);
   const canCall = features.calls && connected && !calls.call && others.some(({ id }) => Boolean(id));
+  useEffect(() => {
+    if (peerRecording) showToast('The other participant is recording this video call.', 'info');
+  }, [peerRecording, showToast]);
   const copyMessage = async (content: string) => {
     try {
       await navigator.clipboard.writeText(content);
@@ -218,7 +222,7 @@ function Room({ session }: { session: Guest }) {
               scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
             }}><ArrowDown size={17} /></button>}
           </div>
-          <CallPanel controller={calls} />
+          <CallPanel controller={calls} onRecordingNotice={showToast} />
         </div>
         <div className="room-typing" aria-live="polite">{typingUsers.length > 0 && <><AudioLines size={15} />{typingUsers.join(', ')} {typingUsers.length === 1 ? 'is' : 'are'} typing…</>}</div>
         <MessageInput onSend={chat.sendMessage} onFileSelect={file} onVoice={voice} voiceEnabled={features.voice}

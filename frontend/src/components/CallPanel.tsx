@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { GripVertical, Maximize2, Mic, MicOff, Minimize2, MonitorOff, MonitorUp, Phone, PhoneOff, Video, VideoOff } from 'lucide-react';
+import { CircleDot, GripVertical, Maximize2, Mic, MicOff, Minimize2, MonitorOff, MonitorUp, Phone, PhoneOff, PictureInPicture2, Square, Video, VideoOff } from 'lucide-react';
 import type { useRoomCall } from '@/hooks/useRoomCall';
+import { useCallRecorder } from '@/hooks/useCallRecorder';
 import { getAvatarInitials } from './ChatSettings';
 
 function Media({ stream, local, video, screen }: { stream: MediaStream; local?: boolean; video: boolean; screen?: boolean }) {
@@ -21,6 +22,7 @@ function Media({ stream, local, video, screen }: { stream: MediaStream; local?: 
 
 type Controller = ReturnType<typeof useRoomCall>;
 type Call = NonNullable<Controller['call']>;
+type RecordingNotice = Parameters<typeof useCallRecorder>[2];
 
 type Position = { x: number; y: number };
 const directions = {
@@ -63,17 +65,23 @@ function CallButton({ label, onClick, tone, pressed, disabled, children }: {
   </button>;
 }
 
-function CallCard({ call, controller }: { call: Call; controller: Controller }) {
+function CallCard({ call, controller, onRecordingNotice }: { call: Call; controller: Controller; onRecordingNotice: RecordingNotice }) {
   const { accept, end, toggle, screenShare } = controller;
-  const [minimized, setMinimized] = useState(false);
+  const [floating, setFloating] = useState(false);
+  const [nativeFullScreen, setNativeFullScreen] = useState(false);
+  const [viewportFullScreen, setViewportFullScreen] = useState(false);
+  const changingView = useRef(false);
   const [position, setPosition] = useState<Position | null>(null);
   const panelRef = useRef<HTMLElement>(null);
+  const recorder = useCallRecorder(panelRef, controller.announceRecording, onRecordingNotice);
   const handleRef = useRef<HTMLButtonElement>(null);
   const drag = useRef<{ id: number; start: Position; offset: Position } | null>(null);
   const video = call.mode === 'video';
   const active = call.phase === 'connecting' || call.phase === 'connected';
   const incoming = call.phase === 'incoming';
   const showStage = video && active;
+  const fullScreen = nativeFullScreen || viewportFullScreen;
+  const minimized = floating && !fullScreen;
   const sharing = Boolean(screenShare.stream);
   const preview = screenShare.stream ?? (call.cameraOff ? undefined : call.local);
   const status = {
@@ -82,6 +90,13 @@ function CallCard({ call, controller }: { call: Call; controller: Controller }) 
     connecting: 'Connecting…',
     connected: sharing ? 'Sharing your screen' : `${video ? 'Video' : 'Audio'} call connected`,
   }[call.phase];
+
+  useEffect(() => {
+    const panel = panelRef.current;
+    const syncFullScreen = () => setNativeFullScreen(document.fullscreenElement === panel);
+    document.addEventListener('fullscreenchange', syncFullScreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullScreen);
+  }, []);
 
   useLayoutEffect(() => {
     const panel = panelRef.current;
@@ -138,9 +153,57 @@ function CallCard({ call, controller }: { call: Call; controller: Controller }) 
     move({ x: panel.offsetLeft + step * direction.x, y: panel.offsetTop + step * direction.y });
   }
 
+  async function changeView(view: 'float' | 'full-screen') {
+    const panel = panelRef.current;
+    if (!panel || changingView.current) return;
+    changingView.current = true;
+    try {
+      if (view === 'float' || fullScreen) {
+        if (document.fullscreenElement === panel) {
+          await document.exitFullscreen();
+          setNativeFullScreen(false);
+        }
+        setViewportFullScreen(false);
+        if (view === 'float') setFloating((current) => fullScreen || !current);
+        return;
+      }
+
+      if (document.fullscreenEnabled && panel.requestFullscreen) {
+        try {
+          await panel.requestFullscreen();
+          setNativeFullScreen(document.fullscreenElement === panel);
+          return;
+        } catch {
+          // The browser can restrict fullscreen, including inside embedded views.
+        }
+      }
+      if (panel.isConnected) setViewportFullScreen(true);
+    } finally {
+      changingView.current = false;
+    }
+  }
+
+  function fullScreenKeys(event: KeyboardEvent<HTMLElement>) {
+    if (!fullScreen) return;
+    if (viewportFullScreen && event.key === 'Escape') {
+      event.stopPropagation();
+      setViewportFullScreen(false);
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const controls = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (event.shiftKey ? event.target === first : event.target === last) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  }
+
   return (
     <section ref={panelRef} className="call-panel" aria-label={video ? 'Video call' : 'Audio call'}
-      data-video={showStage} data-minimized={minimized}
+      data-video={showStage} data-minimized={minimized} data-fullscreen={fullScreen}
+      role={fullScreen ? 'dialog' : undefined} aria-modal={fullScreen || undefined} onKeyDown={fullScreenKeys}
       style={minimized && position ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' } : undefined}>
       <div className="call-header">
         <div className="call-person" onPointerDown={beginDrag} onPointerMove={moveDrag}
@@ -158,13 +221,34 @@ function CallCard({ call, controller }: { call: Call; controller: Controller }) 
         <div className="call-header-actions">
           {call.phase === 'connected' && <CallDuration />}
           {showStage && (
-            <button type="button" className="chat-icon" aria-label={minimized ? 'Expand video call' : 'Float video call'}
-              title={minimized ? 'Expand video call' : 'Float video call'} onClick={() => setMinimized(!minimized)}>
-              {minimized ? <Maximize2 size={17} /> : <Minimize2 size={17} />}
-            </button>
+            <>
+              <button type="button" className="call-layout-button" aria-label={minimized ? 'Dock video call' : 'Float video call'}
+                title={minimized ? 'Dock video call' : 'Float video call'}
+                onClick={() => { void changeView('float').catch(() => {}); }}>
+                {minimized ? <Maximize2 size={16} aria-hidden="true" /> : <PictureInPicture2 size={16} aria-hidden="true" />}
+                <span>{minimized ? 'Dock' : 'Float'}</span>
+              </button>
+              <button type="button" className="call-layout-button"
+                aria-label={fullScreen ? 'Exit full screen' : 'Full screen'} title={fullScreen ? 'Exit full screen' : 'Full screen'}
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true });
+                  void changeView('full-screen').catch(() => {});
+                }}>
+                {fullScreen ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
+                <span>{fullScreen ? 'Exit full screen' : 'Full screen'}</span>
+              </button>
+            </>
           )}
         </div>
       </div>
+      {(recorder.state === 'recording' || call.peerRecording) && (
+        <div className="call-recording-status" role="status">
+          <span aria-hidden="true" />
+          {recorder.state === 'recording' ? 'Recording' : ''}
+          {recorder.state === 'recording' && call.peerRecording ? ' · ' : ''}
+          {call.peerRecording ? 'The other participant is recording' : ''}
+        </div>
+      )}
       {showStage && (
         <div className="call-stage">
           {call.remote
@@ -196,7 +280,20 @@ function CallCard({ call, controller }: { call: Call; controller: Controller }) 
             {sharing ? <MonitorOff size={18} /> : <MonitorUp size={18} />}
           </CallButton>
         )}
-        <CallButton label={incoming ? 'Decline' : call.phase === 'calling' ? 'Cancel call' : 'End call'} tone="end" onClick={end}>
+        {video && call.phase === 'connected' && recorder.supported && (
+          <CallButton
+            label={recorder.state === 'recording' ? 'Stop recording' : recorder.state === 'saving' ? 'Saving recording…' : 'Record call'}
+            pressed={recorder.state === 'recording'}
+            disabled={!call.local || !call.remote || recorder.state === 'starting' || recorder.state === 'saving'}
+            onClick={() => {
+              if (recorder.state === 'recording') recorder.stop();
+              else if (call.local && call.remote) void recorder.start(call.local, call.remote);
+            }}>
+            {recorder.state === 'recording' ? <Square size={16} /> : <CircleDot size={18} />}
+          </CallButton>
+        )}
+        <CallButton label={incoming ? 'Decline' : call.phase === 'calling' ? 'Cancel call' : 'End call'} tone="end"
+          onClick={() => { recorder.stop(); end(); }}>
           <PhoneOff size={18} />
         </CallButton>
       </div>
@@ -204,6 +301,6 @@ function CallCard({ call, controller }: { call: Call; controller: Controller }) 
   );
 }
 
-export default function CallPanel({ controller }: { controller: Controller }) {
-  return controller.call ? <CallCard call={controller.call} controller={controller} /> : null;
+export default function CallPanel({ controller, onRecordingNotice }: { controller: Controller; onRecordingNotice: RecordingNotice }) {
+  return controller.call ? <CallCard call={controller.call} controller={controller} onRecordingNotice={onRecordingNotice} /> : null;
 }

@@ -23,7 +23,7 @@ function attachCalls(io, socket, roomChannel) {
       return reply(ack, { error: 'That participant is unavailable.' });
     }
     if (calls.has(socket.id) || calls.has(target.id)) return reply(ack, { error: 'A participant is already in a call.' });
-    const call = { id: randomUUID(), caller: socket.id, target: target.id, mode: data.mode, accepted: false };
+    const call = { id: randomUUID(), caller: socket.id, target: target.id, mode: data.mode, accepted: false, recorders: new Set() };
     call.timeout = setTimeout(() => {
       clear(call);
       io.to([call.caller, call.target]).emit('call:ended', { id: call.id, reason: 'timeout' });
@@ -69,6 +69,14 @@ function attachCalls(io, socket, roomChannel) {
   socket.on('call:end', (data) => {
     const call = calls.get(socket.id);
     if (call?.id === data?.id) finish(call, endReasons.has(data.reason) ? data.reason : 'ended');
+  });
+  socket.on('call:recording', (data) => {
+    const call = calls.get(socket.id);
+    if (call?.mode !== 'video' || !call.accepted || call.id !== data?.id || typeof data.active !== 'boolean') return;
+    if (call.recorders.has(socket.id) === data.active) return;
+    if (data.active) call.recorders.add(socket.id);
+    else call.recorders.delete(socket.id);
+    io.to(other(call)).emit('call:recording', { id: call.id, active: data.active });
   });
   socket.once('disconnect', () => {
     const call = calls.get(socket.id);

@@ -265,6 +265,11 @@
 .photo-selection strong, .photo-selection small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photo-selection strong { font-size: 14px; }
 .photo-selection small { color: var(--muted); font-size: 12px; }
+.chat-camera { width: min(480px, calc(100% - 20px)); max-height: calc(100dvh - 20px); margin: auto; overflow: auto; border: 1px solid var(--outline); border-radius: 14px; background: var(--surface); color: var(--text); }
+.chat-camera::backdrop { background: #10242380; }
+.chat-camera video { width: 100%; max-height: 55dvh; object-fit: contain; background: #10281f; }
+.chat-camera p { padding: 14px; color: var(--muted); }
+.chat-camera footer { display: flex; justify-content: center; padding: 10px; }
 .emoji-control { position: relative; }
 .emoji-popover { position: absolute; z-index: 10; bottom: calc(100% + 13px); right: -81px; border: 1px solid var(--outline); background: var(--surface); border-radius: 10px; }
 .voice-composer { align-items: center; gap: 7px; padding-left: 10px; color: var(--accent); }
@@ -284,7 +289,7 @@
   background: var(--surface);
   box-shadow: 0 12px 40px #10281f47;
 }
-.call-panel[data-video="true"][data-minimized="false"] { width: min(100% - 2 * var(--room-gutter), 620px); }
+.call-panel[data-video="true"][data-minimized="false"][data-fullscreen="false"] { width: min(100% - 2 * var(--room-gutter), 620px); }
 .call-header, .call-person, .call-header-actions { display: flex; align-items: center; }
 .call-header { justify-content: space-between; gap: 8px; padding: 12px 13px; }
 .call-person { gap: 8px; min-width: 0; }
@@ -292,6 +297,8 @@
 .call-person strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
 .call-person small { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
 .call-header-actions { gap: 4px; flex: none; }
+.call-layout-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 36px; padding: 0 8px; border-radius: 8px; background: var(--panel); color: var(--text); font-size: 11px; font-weight: 650; white-space: nowrap; }
+.call-layout-button:hover { background: var(--accent-soft); color: var(--accent-ink); }
 .call-avatar { width: 42px; height: 42px; }
 .call-duration { padding: 4px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink); font-size: 12px; font-variant-numeric: tabular-nums; }
 .call-stage {
@@ -327,6 +334,29 @@
 .call-panel[data-minimized="true"] .call-actions { justify-content: center; padding: 5px 7px; }
 .call-panel[data-minimized="true"] .call-button { min-width: 42px; }
 .call-panel[data-minimized="true"] .call-button span { display: none; }
+.call-panel[data-minimized="true"] .call-layout-button { width: 33px; padding: 0; }
+.call-panel[data-minimized="true"] .call-layout-button span { display: none; }
+.call-panel[data-fullscreen="true"] {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: 0;
+  border-radius: 0;
+}
+.call-panel[data-fullscreen="true"] .call-stage { flex: 1 1 0; height: auto; min-height: 0; }
+.call-panel[data-fullscreen="true"] .call-header,
+.call-panel[data-fullscreen="true"] .call-actions { flex: none; }
+.call-panel[data-fullscreen="true"] .call-actions { justify-content: center; }
+.call-panel[data-fullscreen="true"] .call-preview { width: clamp(84px, 20vw, 200px); }
+.call-recording-status { display: flex; align-items: center; gap: 7px; padding: 5px 12px; border-top: 1px solid var(--outline); background: var(--panel); color: var(--text); font-size: 12px; }
+.call-recording-status > span { width: 7px; height: 7px; flex: none; border-radius: 100%; background: #e25562; }
 .call-remote { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .call-placeholder { display: grid; justify-items: center; gap: 8px; font-size: 13px; }
 .call-placeholder .avatar { width: 64px; height: 64px; font-size: 22px; }
@@ -358,6 +388,9 @@
   .room-tools svg { width: 17px; }
 }
 @media (max-width: 385px) {
+  .call-panel[data-video="true"] .call-avatar { display: none; }
+  .call-panel[data-video="true"] .call-header { gap: 5px; padding-inline: 5px; }
+  .call-layout-button { padding-inline: 5px; }
   .room-title .room-hash { display: none; }
   .room-title h1 { font-size: 14px; }
   .composer-row .chat-icon { min-width: 30px; padding: 0 5px; }

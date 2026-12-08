@@ -13,6 +13,7 @@ type Call = Invite & {
   remote?: MediaStream;
   muted?: boolean;
   cameraOff?: boolean;
+  peerRecording?: boolean;
 };
 
 const endMessages: Record<string, string> = {
@@ -151,16 +152,22 @@ export function useRoomCall(socket: Socket | null, iceServers: RTCIceServer[], n
       if (endMessages[reason]) notify(endMessages[reason]);
     };
     const disconnected = () => finish();
+    const recording = ({ id, active }: { id: string; active: boolean }) => {
+      const call = current.current;
+      if (call?.id === id && call.mode === 'video') update({ ...call, peerRecording: active });
+    };
     socket.on('call:incoming', incoming);
     socket.on('call:accepted', accepted);
     socket.on('call:signal', signal);
     socket.on('call:ended', ended);
+    socket.on('call:recording', recording);
     socket.on('disconnect', disconnected);
     return () => {
       socket.off('call:incoming', incoming);
       socket.off('call:accepted', accepted);
       socket.off('call:signal', signal);
       socket.off('call:ended', ended);
+      socket.off('call:recording', recording);
       socket.off('disconnect', disconnected);
       finish('ended');
     };
@@ -215,6 +222,11 @@ export function useRoomCall(socket: Socket | null, iceServers: RTCIceServer[], n
     update({ ...active, ...(type === 'audio' ? { muted: !enabled } : { cameraOff: !enabled }) });
   };
 
-  return { call, start, accept, toggle, screenShare,
+  const announceRecording = (active: boolean) => {
+    const call = current.current;
+    if (socket?.connected && call?.id && call.mode === 'video') socket.emit('call:recording', { id: call.id, active });
+  };
+
+  return { call, start, accept, toggle, screenShare, announceRecording,
     end: () => finish(call?.phase === 'incoming' ? 'declined' : call?.phase === 'calling' ? 'cancelled' : 'ended') };
 }

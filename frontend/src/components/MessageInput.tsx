@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, Suspense, lazy } from 'react';
-import { AudioLines, ImagePlus, Mic, Paperclip, Send, Smile, Square, Trash2, X } from 'lucide-react';
+import { AudioLines, Camera, ImagePlus, Mic, Paperclip, Send, Smile, Square, Trash2, X } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
+import ChatCamera from './ChatCamera';
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
 const quickEmojis = [
@@ -39,6 +40,7 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
   const [preview, setPreview] = useState('');
   const [photo, setPhoto] = useState<File>();
   const [photoPreview, setPhotoPreview] = useState('');
+  const [showCamera, setShowCamera] = useState(false);
   const { isDark } = useTheme();
   const fileRef = useRef<HTMLInputElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
@@ -231,6 +233,9 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
           <button className="chat-icon" aria-label="Attach a file" disabled={disabled || pending} onClick={() => fileRef.current?.click()}><Paperclip size={19} /></button>
           <button className="chat-icon" aria-label="Add a photo" title="Add a photo" disabled={disabled || pending || starting}
             onClick={() => photoRef.current?.click()}><ImagePlus size={19} /></button>
+          <button type="button" className="chat-icon" aria-haspopup="dialog" aria-label="Open camera" title="Open camera"
+            disabled={disabled || pending || starting || !navigator.mediaDevices?.getUserMedia}
+            onClick={() => setShowCamera(true)}><Camera size={19} /></button>
           <textarea ref={textRef} rows={1} maxLength={4000} value={value} placeholder={disabled ? 'Connecting to the room…' : 'Write a message…'} aria-label="Message"
             onPaste={(event) => {
               const image = Array.from(event.clipboardData.files).find((file) => file.type.startsWith('image/')) ??
@@ -270,6 +275,7 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
         </div>
       )}
       <small className="composer-help">{pending ? 'Sending…' : photo ? 'Only room members can see your photo.' : 'Enter to send · Paste a photo to attach it'}</small>
+      {showCamera && <ChatCamera onClose={() => setShowCamera(false)} sendPhoto={onFileSelect} disabled={disabled} />}
     </div>
   );
 }
