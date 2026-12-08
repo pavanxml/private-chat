@@ -3,12 +3,8 @@ import { Check, Moon, Settings2, Sun, X } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import './chat-settings.css';
 
-const themes = ['Grove', 'Ocean', 'Lilac', 'Sand'] as const;
-const avatarColors = ['Mint', 'Blue', 'Violet', 'Rose'] as const;
-
-type ChatTheme = (typeof themes)[number];
-export type AvatarColor = (typeof avatarColors)[number];
-interface Appearance { theme: ChatTheme; color: AvatarColor }
+const avatarColors = ['Mint', 'Sage', 'Fern', 'Pine'] as const;
+type AvatarColor = (typeof avatarColors)[number];
 
 export function getAvatarInitials(name: string) {
   const words = name.trim().split(/\s+/u);
@@ -18,37 +14,33 @@ export function getAvatarInitials(name: string) {
   return initials.join('') || '?';
 }
 
-export function useChatAppearance(username: string) {
+export function useChatAvatar(username: string) {
   const key = 'pc_appearance:' + username;
-  const [appearance, setAppearance] = useState<Appearance>(() => {
+  const [avatarColor, setAvatarColor] = useState<AvatarColor>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<Appearance>;
-      return {
-        theme: saved?.theme && themes.includes(saved.theme) ? saved.theme : 'Grove',
-        color: saved?.color && avatarColors.includes(saved.color) ? saved.color : 'Mint',
-      };
+      const saved = JSON.parse(localStorage.getItem(key) ?? '{}') as { color?: AvatarColor };
+      return saved?.color && avatarColors.includes(saved.color) ? saved.color : 'Mint';
     } catch {
-      return { theme: 'Grove', color: 'Mint' };
+      return 'Mint';
     }
   });
 
-  function update(next: Partial<Appearance>) {
-    const updated = { ...appearance, ...next };
-    setAppearance(updated);
-    try { localStorage.setItem(key, JSON.stringify(updated)); } catch { /* Keep the selection for this session. */ }
+  function updateAvatarColor(color: AvatarColor) {
+    setAvatarColor(color);
+    try { localStorage.setItem(key, JSON.stringify({ color })); } catch { /* Keep the selection for this session. */ }
   }
 
-  return { appearance, update };
+  return { avatarColor, updateAvatarColor };
 }
 
 interface Props {
   username: string;
-  appearance: Appearance;
-  update: (appearance: Partial<Appearance>) => void;
+  avatarColor: AvatarColor;
+  updateAvatarColor: (color: AvatarColor) => void;
   children?: ReactNode;
 }
 
-export default function ChatSettings({ username, appearance, update, children }: Props) {
+export default function ChatSettings({ username, avatarColor, updateAvatarColor, children }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const { isDark, toggleTheme } = useTheme();
 
@@ -69,7 +61,7 @@ export default function ChatSettings({ username, appearance, update, children }:
           <section aria-labelledby="chat-profile-title">
             <h3 id="chat-profile-title">Your profile</h3>
             <div className="chat-setting-profile">
-              <span className="avatar" data-avatar-color={appearance.color} aria-hidden="true">{getAvatarInitials(username)}</span>
+              <span className="avatar" data-avatar-color={avatarColor} aria-hidden="true">{getAvatarInitials(username)}</span>
               <div><strong>{username}</strong><small>Guest</small></div>
             </div>
             <fieldset className="chat-colors">
@@ -77,9 +69,9 @@ export default function ChatSettings({ username, appearance, update, children }:
               {avatarColors.map((color) => (
                 <label key={color}>
                   <input type="radio" name="chat-avatar-color" value={color}
-                    checked={color === appearance.color} onChange={() => update({ color })} />
+                    checked={color === avatarColor} onChange={() => updateAvatarColor(color)} />
                   <span className="avatar" data-avatar-color={color} aria-hidden="true">
-                    {color === appearance.color && <Check size={17} />}
+                    {color === avatarColor && <Check size={17} />}
                   </span>
                   <span>{color}</span>
                 </label>
@@ -88,17 +80,6 @@ export default function ChatSettings({ username, appearance, update, children }:
           </section>
           <section aria-labelledby="chat-theme-title">
             <h3 id="chat-theme-title">Appearance</h3>
-            <fieldset className="chat-themes">
-              <legend>Chat background</legend>
-              {themes.map((theme) => (
-                <label key={theme} data-chat-theme={theme}>
-                  <input type="radio" name="chat-theme" value={theme}
-                    checked={theme === appearance.theme} onChange={() => update({ theme })} />
-                  <span className="chat-theme-sample" aria-hidden="true"><i /><i /></span>
-                  <span>{theme}</span>
-                </label>
-              ))}
-            </fieldset>
             <button type="button" className="chat-setting-toggle" aria-pressed={isDark} onClick={toggleTheme}>
               {isDark ? <Moon size={18} aria-hidden="true" /> : <Sun size={18} aria-hidden="true" />}
               Dark mode
