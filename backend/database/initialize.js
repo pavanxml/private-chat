@@ -25,6 +25,11 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
       ) AS base_ready, (
         to_regclass('voice_notes') IS NOT NULL
         AND to_regclass('push_subscriptions') IS NOT NULL
+        AND (
+          SELECT count(*) FROM pg_attribute
+          WHERE attrelid = to_regclass('messages') AND NOT attisdropped
+            AND attname IN ('sender_session_id', 'edited_at', 'deleted_at')
+        ) = 3
         AND EXISTS (
           SELECT 1 FROM pg_constraint
           WHERE conrelid = to_regclass('messages') AND conname = 'messages_media_type_check'

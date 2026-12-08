@@ -9,6 +9,8 @@ const router = express.Router();
 router.use(requireGuest);
 
 router.get('/:id/messages', requireRoomAccess, messageController.getRoomMessages);
+router.patch('/:id/messages/:messageId', requireRoomAccess, messageController.changeMessage);
+router.delete('/:id/messages/:messageId', requireRoomAccess, messageController.changeMessage);
 router.get('/:id/users', requireRoomAccess, messageController.getOnlineUsers);
 
 module.exports = router;

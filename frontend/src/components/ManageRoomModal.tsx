@@ -72,18 +72,18 @@ export default function ManageRoomModal({ room, onClose }: ManageRoomModalProps)
     <Modal isOpen={!!room} onClose={onClose} title={`Manage · ${room.name}`}>
       <div className="flex max-h-[60vh] flex-col gap-6 overflow-y-auto pr-1">
         <section>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[color:var(--muted)]">
             Online Users ({users.length})
           </h3>
-          {loading && users.length === 0 && <p className="text-sm text-gray-400">Loading...</p>}
-          {!loading && users.length === 0 && <p className="text-sm text-gray-400">No one is currently online.</p>}
+          {loading && users.length === 0 && <p className="text-sm text-[color:var(--muted)]">Loading…</p>}
+          {!loading && users.length === 0 && <p className="text-sm text-[color:var(--muted)]">No one is currently online.</p>}
           <div className="flex flex-col gap-1.5">
             {users.map((u) => (
               <div
                 key={u.socket_id}
-                className="flex items-center justify-between rounded-lg bg-gray-50 px-3 py-2 text-sm dark:bg-gray-800"
+                className="flex items-center justify-between rounded-lg bg-[var(--panel)] px-3 py-2 text-sm"
               >
-                <span className="text-gray-800 dark:text-gray-100">{u.display_name}</span>
+                <span>{u.display_name}</span>
                 <button
                   onClick={() => handleRemoveUser(u.socket_id, u.display_name)}
                   className="text-xs font-medium text-red-500 hover:text-red-600"
@@ -96,21 +96,21 @@ export default function ManageRoomModal({ room, onClose }: ManageRoomModalProps)
         </section>
 
         <section>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[color:var(--muted)]">
             Credentials ({credentials.length})
           </h3>
           {!loading && credentials.length === 0 && (
-            <p className="text-sm text-gray-400">No credentials generated yet.</p>
+            <p className="text-sm text-[color:var(--muted)]">No credentials generated yet.</p>
           )}
           <div className="flex flex-col gap-1.5">
             {credentials.map((c) => (
               <div
                 key={c.id}
-                className="flex items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2 text-sm dark:bg-gray-800"
+                className="flex items-center justify-between gap-2 rounded-lg bg-[var(--panel)] px-3 py-2 text-sm"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-gray-800 dark:text-gray-100">{c.username}</p>
-                  <p className="text-xs text-gray-400">
+                  <p className="truncate">{c.username}</p>
+                  <p className="text-xs text-[color:var(--muted)]">
                     {c.is_active === false ? 'Revoked' : 'Active'} · created{' '}
                     {format(new Date(c.created_at), 'MMM d, h:mm a')}
                   </p>

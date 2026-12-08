@@ -3,7 +3,10 @@ async function ensureMedia(client) {
     ALTER TABLE messages
       ADD COLUMN IF NOT EXISTS file_url TEXT,
       ADD COLUMN IF NOT EXISTS file_name TEXT,
-      ADD COLUMN IF NOT EXISTS file_size INTEGER;
+      ADD COLUMN IF NOT EXISTS file_size INTEGER,
+      ADD COLUMN IF NOT EXISTS sender_session_id CHAR(64),
+      ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
     DO $$
     BEGIN
       IF NOT EXISTS (

@@ -104,7 +104,9 @@ function initSocket(io) {
     }, Math.max(0, Math.min(2147483647, expires * 1000 - Date.now())));
     expiresTimer.unref();
     socket.once('disconnect', () => clearTimeout(expiresTimer));
-    const ready = () => socket.emit('room:ready', { calls: true, voice: true, attachments: true, iceServers: env.WEBRTC_ICE_SERVERS });
+    const ready = () => socket.emit('room:ready', {
+      calls: true, voice: true, attachments: true, messageActions: true, iceServers: env.WEBRTC_ICE_SERVERS,
+    });
     socket.on('room:status', ready);
     broadcastPresence(io, roomChannel, roomId);
     ready();
@@ -119,14 +121,14 @@ function initSocket(io) {
         }
 
         const result = await pool.query(
-          `INSERT INTO messages (room_id, sender_name, socket_id, content, message_type)
-           VALUES ($1, $2, $3, $4, 'text')
+          `INSERT INTO messages (room_id, sender_name, socket_id, content, message_type, sender_session_id)
+           VALUES ($1, $2, $3, $4, 'text', $5)
            RETURNING id, sender_name, socket_id, content, message_type, created_at`,
-          [roomId, username, socket.id, content]
+          [roomId, username, socket.id, content, sessionId]
         );
 
         io.to(roomChannel).emit('message:new', result.rows[0]);
-        if (ack) ack({ success: true, data: result.rows[0] });
+        if (ack) ack({ success: true, data: { ...result.rows[0], owned: true } });
         void notifyRoom(roomId, sessionId, result.rows[0].id);
       } catch (err) {
         logger.error('Error sending message', err);

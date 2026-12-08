@@ -26,8 +26,8 @@ async function sendVoice(req, res, next) {
     }
     const result = await pool.query(
       `WITH message AS (
-        INSERT INTO messages (room_id, sender_name, socket_id, content, message_type)
-        SELECT id, $2, $3, 'Voice message', 'voice'
+        INSERT INTO messages (room_id, sender_name, socket_id, content, message_type, sender_session_id)
+        SELECT id, $2, $3, 'Voice message', 'voice', $6
         FROM chat_rooms WHERE id = $1 AND status = 'open' FOR SHARE
         RETURNING id, sender_name, socket_id, content, message_type, created_at
       ), voice AS (
@@ -35,13 +35,13 @@ async function sendVoice(req, res, next) {
         SELECT id, $4, $5 FROM message RETURNING message_id
       )
       SELECT message.* FROM message JOIN voice ON voice.message_id = message.id`,
-      [roomId, username, socket.id, mime, req.file.buffer]
+      [roomId, username, socket.id, mime, req.file.buffer, req.guest.sessionId]
     );
     const message = result.rows[0];
     if (!message) throw new AppError('This room is no longer open.', 409);
     io.to(`room:${roomId}`).emit('message:new', message);
     void notifyRoom(roomId, req.guest.sessionId, message.id);
-    return res.status(201).json({ success: true, data: message });
+    return res.status(201).json({ success: true, data: { ...message, owned: true } });
   } catch (error) {
     return next(error);
   }

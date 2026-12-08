@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { LogOut, MessageCircle, Plus, ShieldCheck } from 'lucide-react';
 import Button from '@/components/Button';
 import Input from '@/components/Input';
 import Modal from '@/components/Modal';
@@ -35,6 +36,8 @@ export default function AdminDashboardPage() {
 
   const [manageRoom, setManageRoom] = useState<ChatRoom | null>(null);
   const [confirmDeleteRoom, setConfirmDeleteRoom] = useState<ChatRoom | null>(null);
+  const [confirmClearRoom, setConfirmClearRoom] = useState<ChatRoom | null>(null);
+  const [submittingRoomAction, setSubmittingRoomAction] = useState(false);
 
   const { showToast } = useToast();
   const { session, logout } = useAuth();
@@ -121,17 +124,23 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleClearHistory = async (room: ChatRoom) => {
+  const handleClearHistory = async () => {
+    if (!confirmClearRoom || submittingRoomAction) return;
+    setSubmittingRoomAction(true);
     try {
-      await clearRoomMessages(room.id);
-      showToast(`History cleared for "${room.name}".`, 'success');
+      await clearRoomMessages(confirmClearRoom.id);
+      showToast(`History cleared for "${confirmClearRoom.name}".`, 'success');
+      setConfirmClearRoom(null);
     } catch (err) {
       showToast(extractErrorMessage(err), 'error');
+    } finally {
+      setSubmittingRoomAction(false);
     }
   };
 
   const handleConfirmDelete = async () => {
-    if (!confirmDeleteRoom) return;
+    if (!confirmDeleteRoom || submittingRoomAction) return;
+    setSubmittingRoomAction(true);
     try {
       await deleteRoom(confirmDeleteRoom.id);
       showToast(`"${confirmDeleteRoom.name}" deleted.`, 'success');
@@ -139,41 +148,52 @@ export default function AdminDashboardPage() {
       loadRooms();
     } catch (err) {
       showToast(extractErrorMessage(err), 'error');
+    } finally {
+      setSubmittingRoomAction(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
-      <header className="sticky top-0 z-10 border-b border-gray-200 bg-white/80 backdrop-blur dark:border-gray-800 dark:bg-gray-950/80">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
-          <div>
-            <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100">Private Chat — Admin</h1>
-            <p className="text-xs text-gray-500 dark:text-gray-400">Signed in as {session?.username}</p>
+    <div className="min-h-dvh bg-[var(--canvas)] text-[color:var(--text)]">
+      <header className="sticky top-0 z-10 border-b border-[var(--outline)] bg-[var(--surface)]">
+        <div className="mx-auto flex max-w-screen-2xl items-center justify-between gap-2 px-4 py-3 sm:px-8">
+          <div className="flex items-center gap-3">
+            <span className="room-hash hidden shrink-0 sm:grid"><ShieldCheck size={21} aria-hidden="true" /></span>
+            <div>
+              <h1 className="text-base font-bold sm:text-lg">Private Chat Admin</h1>
+              <p className="text-xs text-[color:var(--muted)]">Signed in as {session?.username}</p>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <ThemeToggle />
             <Button variant="secondary" size="sm" onClick={handleLogout}>
-              Sign Out
+              <LogOut size={15} aria-hidden="true" /> Sign out
             </Button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">Chat Rooms</h2>
-          <Button onClick={() => setShowCreateModal(true)}>+ Create Room</Button>
+      <main className="mx-auto max-w-screen-2xl px-4 py-7 sm:px-8">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--outline)] pb-5">
+          <div>
+            <h2 className="text-2xl font-semibold tracking-tight">Chat rooms</h2>
+            {!loading && <p className="mt-1 text-sm text-[color:var(--muted)]">
+              {rooms.length} total · {rooms.filter((room) => room.status === 'open').length} open
+            </p>}
+          </div>
+          <Button onClick={() => setShowCreateModal(true)}><Plus size={17} aria-hidden="true" /> Create room</Button>
         </div>
 
-        {loading && <p className="text-sm text-gray-400">Loading rooms...</p>}
+        {loading && <p className="text-sm text-[color:var(--muted)]" role="status">Loading rooms…</p>}
 
         {!loading && rooms.length === 0 && (
-          <div className="rounded-2xl border-2 border-dashed border-gray-200 p-12 text-center dark:border-gray-800">
-            <p className="text-gray-500 dark:text-gray-400">No chat rooms yet. Create your first one to get started.</p>
+          <div className="grid justify-items-center gap-3 rounded-2xl border border-dashed border-[var(--outline)] bg-[var(--panel)] p-12 text-center">
+            <span className="room-hash"><MessageCircle size={22} aria-hidden="true" /></span>
+            <p className="text-[color:var(--muted)]">Create a room to invite people to a private conversation.</p>
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {rooms.map((room) => (
             <RoomCard
               key={room.id}
@@ -181,7 +201,7 @@ export default function AdminDashboardPage() {
               onGenerateCredentials={openCredentialModal}
               onClose={handleClose}
               onReopen={handleReopen}
-              onClearHistory={handleClearHistory}
+              onClearHistory={setConfirmClearRoom}
               onDelete={setConfirmDeleteRoom}
               onManage={setManageRoom}
             />
@@ -221,7 +241,7 @@ export default function AdminDashboardPage() {
             value={expiryHours}
             onChange={(e) => setExpiryHours(e.target.value)}
           />
-          <p className="text-xs text-gray-400">
+          <p className="text-xs text-[color:var(--muted)]">
             A random username and password will be generated. Multiple guests can use the same credentials at once.
           </p>
           <Button type="submit" isLoading={generatingCred} className="w-full">
@@ -234,23 +254,34 @@ export default function AdminDashboardPage() {
 
       <ManageRoomModal room={manageRoom} onClose={() => setManageRoom(null)} />
 
+      <Modal isOpen={!!confirmClearRoom} title="Clear chat history?"
+        onClose={() => { if (!submittingRoomAction) setConfirmClearRoom(null); }}
+        footer={<>
+          <Button variant="secondary" disabled={submittingRoomAction} onClick={() => setConfirmClearRoom(null)}>Cancel</Button>
+          <Button variant="danger" isLoading={submittingRoomAction} onClick={handleClearHistory}>Clear history</Button>
+        </>}>
+        <p className="text-sm text-[color:var(--muted)]">
+          All messages in <strong>{confirmClearRoom?.name}</strong> will be removed for everyone.
+        </p>
+      </Modal>
+
       {/* Delete confirmation */}
       <Modal
         isOpen={!!confirmDeleteRoom}
-        onClose={() => setConfirmDeleteRoom(null)}
+        onClose={() => { if (!submittingRoomAction) setConfirmDeleteRoom(null); }}
         title="Delete Chat Room?"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setConfirmDeleteRoom(null)}>
+            <Button variant="secondary" disabled={submittingRoomAction} onClick={() => setConfirmDeleteRoom(null)}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={handleConfirmDelete}>
+            <Button variant="danger" isLoading={submittingRoomAction} onClick={handleConfirmDelete}>
               Delete Permanently
             </Button>
           </>
         }
       >
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-sm text-[color:var(--muted)]">
           This will permanently delete <strong>{confirmDeleteRoom?.name}</strong>, all its credentials, and its
           entire chat history. This action cannot be undone.
         </p>

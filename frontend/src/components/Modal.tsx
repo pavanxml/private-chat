@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useId } from 'react';
 
 interface ModalProps {
   isOpen: boolean;
@@ -9,6 +9,7 @@ interface ModalProps {
 }
 
 export default function Modal({ isOpen, onClose, title, children, footer }: ModalProps) {
+  const titleId = useId();
   useEffect(() => {
     if (!isOpen) return undefined;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -27,17 +28,18 @@ export default function Modal({ isOpen, onClose, title, children, footer }: Moda
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm animate-fade-in"
+        className="absolute inset-0 bg-[#10281f]/60 backdrop-blur-sm animate-fade-in"
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="relative z-10 w-full max-w-md rounded-2xl bg-white p-6 shadow-xl animate-fade-in dark:bg-gray-900">
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId}
+        className="relative z-10 max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-auto rounded-2xl border border-[var(--outline)] bg-[var(--surface)] p-6 text-[color:var(--text)] shadow-xl animate-fade-in">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{title}</h2>
+          <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
           <button
             onClick={onClose}
             aria-label="Close"
-            className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+            className="rounded-lg p-1 text-[color:var(--muted)] hover:bg-[var(--accent-soft)] hover:text-[color:var(--accent-ink)]"
           >
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

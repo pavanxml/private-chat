@@ -2,14 +2,15 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowDown, AudioLines, Bell, BellOff, LogOut, MessageCircle, Phone, Search, Users, Video, X } from 'lucide-react';
 import ChatSettings, { getAvatarInitials, useChatAvatar } from '@/components/ChatSettings';
-import MessageBubble from '@/components/MessageBubble';
+import MessageBubble, { type MessageAction } from '@/components/MessageBubble';
+import MessageActionDialog from '@/components/MessageActionDialog';
 import MessageInput from '@/components/MessageInput';
 import CallPanel from '@/components/CallPanel';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/Toast';
 import { mergeMessages, useChatSocket } from '@/hooks/useChatSocket';
 import { useRoomCall, type CallMode } from '@/hooks/useRoomCall';
-import { getRoomMessages, uploadFile } from '@/api/rooms';
+import { changeMessage, getRoomMessages, uploadFile } from '@/api/rooms';
 import { useMessageOwnership } from '@/hooks/useMessageOwnership';
 import { useRoomNotifications } from '@/hooks/useRoomNotifications';
 import client, { extractErrorMessage } from '@/api/client';
@@ -38,6 +39,7 @@ function Room({ session }: { session: Guest }) {
   const [panel, setPanel] = useState(false);
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState('');
+  const [selectedAction, setSelectedAction] = useState<{ action: MessageAction; message: ChatMessage } | null>(null);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   const [reload, setReload] = useState(0);
@@ -56,6 +58,14 @@ function Room({ session }: { session: Guest }) {
   const leaveWithCleanup = () => { void alerts.disable().catch(() => {}); leave(); };
   const others = members.filter((member) => member.id !== socket?.id);
   const canCall = features.calls && connected && !calls.call && others.some(({ id }) => Boolean(id));
+  const copyMessage = async (content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      showToast('Message copied.', 'success');
+    } catch {
+      showToast('Could not copy the message.', 'error');
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -73,12 +83,22 @@ function Room({ session }: { session: Guest }) {
     if (list && nearEndRef.current && !query) list.scrollTop = list.scrollHeight;
   }, [messages, query, chat.typingUsers]);
 
+  useEffect(() => {
+    const list = scrollRef.current;
+    if (!list || query) return undefined;
+    const keepLatestVisible = new ResizeObserver(() => {
+      if (nearEndRef.current) list.scrollTop = list.scrollHeight;
+    });
+    keepLatestVisible.observe(list);
+    return () => keepLatestVisible.disconnect();
+  }, [query]);
+
   const startCall = (mode: CallMode) => {
     const eligible = others.filter(({ id }) => Boolean(id));
     if (eligible.length === 1) void calls.start(eligible[0], mode);
     else setPanel(true);
   };
-  const visible = query.trim() ? messages.filter((message) => message.message_type !== 'system' &&
+  const visible = query.trim() ? messages.filter((message) => !message.deleted_at && message.message_type !== 'system' &&
     [message.content, message.sender_name, message.file_name].some((value) => value?.toLowerCase().includes(query.trim().toLowerCase()))) : messages;
   const typingUsers = chat.typingUsers;
   const file = async (selection: File) => {
@@ -125,36 +145,43 @@ function Room({ session }: { session: Guest }) {
           <div className="room-search"><Search size={17} /><input value={query} autoFocus onChange={(event) => setQuery(event.target.value)} placeholder="Find a message or person" aria-label="Find messages" />
             <button className="chat-icon" aria-label="Close search" onClick={() => { setSearch(false); setQuery(''); }}><X size={17} /></button></div>
         )}
-        <CallPanel controller={calls} />
         <div className="thread-shell">
-          <div ref={scrollRef} className="chat-thread" onScroll={(event) => {
-            const element = event.currentTarget;
-            const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 100;
-            nearEndRef.current = atBottom;
-            setNearEnd(atBottom);
-          }} role="log" aria-label="Room messages">
-            {historyError && <div className="thread-notice" role="status">Message history couldn’t load. <button onClick={() => setReload(reload + 1)}>Retry</button></div>}
-            {!historyLoaded && <div className="thread-notice">Loading messages…</div>}
-            {historyLoaded && !visible.some((message) => message.message_type !== 'system') && <div className="chat-empty">
-              <span className="room-hash">{query ? <Search size={24} /> : <MessageCircle size={25} />}</span>
-              <h2>{query ? 'No matching messages' : 'Start the conversation'}</h2>
-              <p>{query ? 'Try another name or phrase.' : 'Send a message or a voice note to say hello.'}</p>
-            </div>}
-            {visible.map((message, index) => {
-              const previous = visible[index - 1];
-              const grouped = Boolean(sameDay(message, previous) && previous.sender_name === message.sender_name &&
-                previous.socket_id === message.socket_id && previous.message_type !== 'system' &&
-                Date.parse(message.created_at) - Date.parse(previous.created_at) < 120000);
-              const own = isOwnMessage(message.sender_name, message.socket_id);
-              return <Fragment key={message.id}>
-                {!sameDay(message, previous) && <div className="thread-date">{day.format(new Date(message.created_at))}</div>}
-                <MessageBubble message={message} own={own} grouped={grouped} roomId={session.roomId} privateAttachments={features.attachments} />
-              </Fragment>;
-            })}
+          <div className="thread-viewport">
+            <div ref={scrollRef} className="chat-thread" onScroll={(event) => {
+              const element = event.currentTarget;
+              const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 100;
+              nearEndRef.current = atBottom;
+              setNearEnd(atBottom);
+            }} role="log" aria-label="Room messages">
+              {historyError && <div className="thread-notice" role="status">Message history couldn’t load. <button onClick={() => setReload(reload + 1)}>Retry</button></div>}
+              {!historyLoaded && <div className="thread-notice">Loading messages…</div>}
+              {historyLoaded && !visible.some((message) => message.message_type !== 'system') && <div className="chat-empty">
+                <span className="room-hash">{query ? <Search size={24} /> : <MessageCircle size={25} />}</span>
+                <h2>{query ? 'No matching messages' : 'Start the conversation'}</h2>
+                <p>{query ? 'Try another name or phrase.' : 'Send a message or a voice note to say hello.'}</p>
+              </div>}
+              {visible.map((message, index) => {
+                const previous = visible[index - 1];
+                const grouped = Boolean(sameDay(message, previous) && previous.sender_name === message.sender_name &&
+                  previous.socket_id === message.socket_id && previous.message_type !== 'system' &&
+                  Date.parse(message.created_at) - Date.parse(previous.created_at) < 120000);
+                const own = message.owned ?? isOwnMessage(message.sender_name, message.socket_id);
+                const canChange = connected && features.messageActions && message.owned;
+                return <Fragment key={message.id}>
+                  {!sameDay(message, previous) && <div className="thread-date">{day.format(new Date(message.created_at))}</div>}
+                  <MessageBubble message={message} own={own} grouped={grouped} roomId={session.roomId}
+                    privateAttachments={features.attachments}
+                    onCopy={message.message_type === 'text' && navigator.clipboard
+                      ? () => void copyMessage(message.content) : undefined}
+                    onAction={canChange ? (action) => setSelectedAction({ action, message }) : undefined} />
+                </Fragment>;
+              })}
+            </div>
+            {!nearEnd && !search && <button className="chat-icon jump-button" aria-label="Scroll to latest messages" onClick={() => {
+              scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+            }}><ArrowDown size={17} /></button>}
           </div>
-          {!nearEnd && !search && <button className="chat-icon jump-button" aria-label="Scroll to latest messages" onClick={() => {
-            scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-          }}><ArrowDown size={17} /></button>}
+          <CallPanel controller={calls} />
         </div>
         <div className="room-typing" aria-live="polite">{typingUsers.length > 0 && <><AudioLines size={15} />{typingUsers.join(', ')} {typingUsers.length === 1 ? 'is' : 'are'} typing…</>}</div>
         <MessageInput onSend={chat.sendMessage} onFileSelect={file} onVoice={voice} voiceEnabled={features.voice}
@@ -175,6 +202,12 @@ function Room({ session }: { session: Guest }) {
           </div>;
         })}</div>
       </aside>
+      {selectedAction && (
+        <MessageActionDialog {...selectedAction} onClose={() => setSelectedAction(null)} onSave={async (content) => {
+          const message = await changeMessage(session.roomId, selectedAction.message.id, content);
+          setMessages((current) => mergeMessages(current, [message]));
+        }} />
+      )}
     </div>
   );
 }

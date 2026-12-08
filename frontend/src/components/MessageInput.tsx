@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, Suspense, lazy } from 'react';
-import { AudioLines, Mic, Paperclip, Send, Smile, Square, Trash2 } from 'lucide-react';
+import { AudioLines, ImagePlus, Mic, Paperclip, Send, Smile, Square, Trash2, X } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
@@ -13,6 +13,8 @@ const quickEmojis = [
 ];
 const voiceLimit = 90;
 const voiceFormats = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'];
+const photoTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+const attachmentLimit = 20 * 1024 * 1024;
 
 interface Props {
   onSend: (content: string) => Promise<void>;
@@ -35,8 +37,11 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
   const [starting, setStarting] = useState(false);
   const [audio, setAudio] = useState<Blob>();
   const [preview, setPreview] = useState('');
+  const [photo, setPhoto] = useState<File>();
+  const [photoPreview, setPhotoPreview] = useState('');
   const { isDark } = useTheme();
   const fileRef = useRef<HTMLInputElement>(null);
+  const photoRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const recording = useRef<Recording>();
@@ -66,6 +71,13 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
   }, [audio]);
 
   useEffect(() => {
+    if (!photo) { setPhotoPreview(''); return; }
+    const url = URL.createObjectURL(photo);
+    setPhotoPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
+
+  useEffect(() => {
     const outside = (event: PointerEvent) => {
       if (!pickerRef.current?.contains(event.target as Node)) setShowEmoji(false);
     };
@@ -91,6 +103,25 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
     setPending(true);
     try { await task(); } catch (error) { onError(error); }
     finally { setPending(false); }
+  };
+
+  const selectAttachment = (file?: File) => {
+    if (!file || disabled || pending || starting) return;
+    if (file.size > attachmentLimit) {
+      onError(new Error('Choose a file smaller than 20 MB.'));
+      return;
+    }
+    if (file.type.startsWith('image/')) {
+      if (!photoTypes.includes(file.type)) {
+        onError(new Error('Use a JPG, PNG, GIF, or WebP photo.'));
+        return;
+      }
+      setShowEmoji(false);
+      setPhoto(file);
+      onTypingStop();
+      return;
+    }
+    void perform(() => onFileSelect(file));
   };
 
   const send = () => {
@@ -158,9 +189,32 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
       <input ref={fileRef} type="file" hidden onChange={(event) => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
-        if (file) void perform(() => onFileSelect(file));
-      }} accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip,video/mp4,video/webm,audio/*" />
-      {seconds !== null || audio ? (
+        selectAttachment(file);
+      }} accept={`${photoTypes.join(',')},application/pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip,video/mp4,video/webm,audio/mpeg,audio/ogg,audio/wav`} />
+      <input ref={photoRef} type="file" hidden accept={photoTypes.join(',')} onChange={(event) => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        selectAttachment(file);
+      }} />
+      {photo ? (
+        <div className="composer-row photo-composer" aria-label="Photo preview">
+          {photoPreview && <img src={photoPreview} alt="Photo to send" />}
+          <div className="photo-selection">
+            <strong title={photo.name}>{photo.name}</strong>
+            <small>{pending ? 'Uploading…' : 'Photo ready to send'}</small>
+          </div>
+          <button type="button" className="chat-icon" aria-label="Remove selected photo" title="Remove photo"
+            disabled={pending} onClick={() => { setPhoto(undefined); requestAnimationFrame(() => textRef.current?.focus()); }}>
+            <X size={20} />
+          </button>
+          <button type="button" className="chat-send" aria-label="Send photo" title="Send photo" disabled={disabled || pending}
+            onClick={() => void perform(async () => {
+              await onFileSelect(photo);
+              setPhoto(undefined);
+              requestAnimationFrame(() => textRef.current?.focus());
+            })}><Send size={18} /></button>
+        </div>
+      ) : seconds !== null || audio ? (
         <div className="composer-row voice-composer">
           <AudioLines size={22} aria-hidden="true" />
           {seconds !== null ? <span role="status">Recording {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span> :
@@ -175,7 +229,17 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
       ) : (
         <div className="composer-row">
           <button className="chat-icon" aria-label="Attach a file" disabled={disabled || pending} onClick={() => fileRef.current?.click()}><Paperclip size={19} /></button>
+          <button className="chat-icon" aria-label="Add a photo" title="Add a photo" disabled={disabled || pending || starting}
+            onClick={() => photoRef.current?.click()}><ImagePlus size={19} /></button>
           <textarea ref={textRef} rows={1} maxLength={4000} value={value} placeholder={disabled ? 'Connecting to the room…' : 'Write a message…'} aria-label="Message"
+            onPaste={(event) => {
+              const image = Array.from(event.clipboardData.files).find((file) => file.type.startsWith('image/')) ??
+                Array.from(event.clipboardData.items).find((item) => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile();
+              if (image && !disabled && !pending && !starting) {
+                event.preventDefault();
+                selectAttachment(image);
+              }
+            }}
             onChange={(event) => {
               setValue(event.target.value);
               onTypingStart();
@@ -205,7 +269,7 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
           <button className="chat-send" aria-label="Send message" disabled={disabled || pending || !value.trim()} onClick={send}><Send size={18} /></button>
         </div>
       )}
-      <small className="composer-help">{pending ? 'Sending…' : 'Enter to send · Shift + Enter for a new line'}</small>
+      <small className="composer-help">{pending ? 'Sending…' : photo ? 'Only room members can see your photo.' : 'Enter to send · Paste a photo to attach it'}</small>
     </div>
   );
 }

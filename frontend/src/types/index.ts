@@ -40,6 +40,9 @@ export interface ChatMessage {
   file_name?: string | null;
   file_size?: number | null;
   created_at: string;
+  owned?: boolean | null;
+  edited_at?: string | null;
+  deleted_at?: string | null;
 }
 
 export interface OnlineUser {

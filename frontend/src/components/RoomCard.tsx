@@ -1,4 +1,5 @@
 import { format } from 'date-fns';
+import { ChevronDown, KeyRound, MessageCircle, Settings2 } from 'lucide-react';
 import type { ChatRoom } from '@/types';
 import Card from '@/components/Card';
 import Button from '@/components/Button';
@@ -25,64 +26,46 @@ export default function RoomCard({
   const isOpen = room.status === 'open';
 
   return (
-    <Card className="flex flex-col gap-3 p-5">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="truncate font-semibold text-gray-900 dark:text-gray-100">{room.name}</h3>
-          <div className="mt-0.5 flex items-center gap-2">
-            <code className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400">
-              {room.room_code}
-            </code>
-            <span
-              className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                isOpen
-                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400'
-                  : 'bg-gray-200 text-gray-600 dark:bg-gray-800 dark:text-gray-400'
-              }`}
-            >
-              {isOpen ? 'Open' : 'Closed'}
-            </span>
-          </div>
+    <Card className="flex flex-col gap-4 p-5">
+      <div className="flex items-center gap-3">
+        <span className="room-hash shrink-0"><MessageCircle size={20} aria-hidden="true" /></span>
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate font-semibold" title={room.name}>{room.name}</h3>
+          <code className="text-xs tracking-wide text-[color:var(--muted)]">{room.room_code}</code>
         </div>
-        <div className="flex shrink-0 items-center gap-1 text-xs text-gray-400">
-          <span className="relative flex h-2 w-2">
-            {(room.online_count ?? 0) > 0 && (
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-            )}
-            <span className={`relative inline-flex h-2 w-2 rounded-full ${(room.online_count ?? 0) > 0 ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-gray-600'}`} />
-          </span>
-          {room.online_count ?? 0} online
-        </div>
+        <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${isOpen
+          ? 'bg-[var(--accent-soft)] text-[color:var(--accent-ink)]'
+          : 'bg-[var(--panel)] text-[color:var(--muted)]'}`}>
+          {isOpen ? 'Open' : 'Closed'}
+        </span>
       </div>
 
-      <p className="text-xs text-gray-400 dark:text-gray-500">
-        Created {format(new Date(room.created_at), 'MMM d, yyyy • h:mm a')} · {room.credential_count ?? 0} active
-        credential{(room.credential_count ?? 0) === 1 ? '' : 's'}
-      </p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-[var(--panel)] px-3 py-2 text-xs text-[color:var(--muted)]">
+        <span className="inline-flex items-center gap-2"><span className={`online-dot ${(room.online_count ?? 0) > 0 ? '' : 'offline'}`} />{room.online_count ?? 0} online</span>
+        <span>{room.credential_count ?? 0} active invite{(room.credential_count ?? 0) === 1 ? '' : 's'}</span>
+        <time dateTime={room.created_at}>Created {format(new Date(room.created_at), 'MMM d, yyyy')}</time>
+      </div>
 
-      <div className="mt-1 flex flex-wrap gap-2">
+      <div className="mt-auto flex flex-wrap gap-2">
         <Button size="sm" onClick={() => onGenerateCredentials(room)} disabled={!isOpen}>
-          Generate Credentials
+          <KeyRound size={15} aria-hidden="true" /> Create invite
         </Button>
         <Button size="sm" variant="secondary" onClick={() => onManage(room)}>
-          Manage
-        </Button>
-        {isOpen ? (
-          <Button size="sm" variant="secondary" onClick={() => onClose(room)}>
-            Close Room
-          </Button>
-        ) : (
-          <Button size="sm" variant="secondary" onClick={() => onReopen(room)}>
-            Reopen
-          </Button>
-        )}
-        <Button size="sm" variant="secondary" onClick={() => onClearHistory(room)}>
-          Clear History
-        </Button>
-        <Button size="sm" variant="danger" onClick={() => onDelete(room)}>
-          Delete
+          <Settings2 size={15} aria-hidden="true" /> Manage room
         </Button>
       </div>
+      <details className="group border-t border-[var(--outline)] pt-2">
+        <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between rounded-md px-1 text-sm text-[color:var(--muted)] hover:text-[color:var(--accent)] focus-visible:outline-[var(--accent)]">
+          Room actions <ChevronDown size={16} className="group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" onClick={() => isOpen ? onClose(room) : onReopen(room)}>
+            {isOpen ? 'Close room' : 'Reopen room'}
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => onClearHistory(room)}>Clear history</Button>
+          <Button size="sm" variant="danger" onClick={() => onDelete(room)}>Delete room</Button>
+        </div>
+      </details>
     </Card>
   );
 }

@@ -73,6 +73,15 @@ export async function getRoomMessages(roomId: number, asAdmin: boolean) {
   return Array.isArray(res.data.data) ? (res.data.data as ChatMessage[]) : [];
 }
 
+export async function changeMessage(roomId: number, messageId: number, content?: string) {
+  const url = `/guest/rooms/${roomId}/messages/${messageId}`;
+  const response = content === undefined
+    ? await client.delete<ApiResponse<ChatMessage>>(url)
+    : await client.patch<ApiResponse<ChatMessage>>(url, { content });
+  if (!response.data.data) throw new Error('The message could not be updated.');
+  return response.data.data;
+}
+
 export async function uploadFile(roomId: number, file: File, socketId?: string): Promise<ChatMessage> {
   const form = new FormData();
   form.append('file', file);

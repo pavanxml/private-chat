@@ -4,12 +4,25 @@ import { connectSocket, disconnectSocket } from '@/api/socket';
 import type { ChatMessage } from '@/types';
 
 export type RoomMember = { id: string; name: string };
-type Features = { calls: boolean; voice: boolean; attachments: boolean; iceServers: RTCIceServer[] };
+type Features = { calls: boolean; voice: boolean; attachments: boolean; messageActions: boolean; iceServers: RTCIceServer[] };
 
-const baseFeatures: Features = { calls: false, voice: false, attachments: false, iceServers: [] };
+const baseFeatures: Features = { calls: false, voice: false, attachments: false, messageActions: false, iceServers: [] };
 
 export function mergeMessages(...groups: ChatMessage[][]) {
-  const byId = new Map(groups.flat().map((message) => [message.id, message]));
+  const byId = new Map<ChatMessage['id'], ChatMessage>();
+  for (const message of groups.flat()) {
+    const previous = byId.get(message.id);
+    if (!previous) {
+      byId.set(message.id, message);
+      continue;
+    }
+    const keepPrevious = (previous.deleted_at ?? previous.edited_at ?? '') >
+      (message.deleted_at ?? message.edited_at ?? '');
+    byId.set(message.id, {
+      ...(keepPrevious ? previous : message),
+      owned: message.owned ?? previous.owned,
+    });
+  }
   return [...byId.values()].sort((a, b) => Number(a.id) - Number(b.id));
 }
 
@@ -44,7 +57,13 @@ export function useChatSocket({ token, onRoomClosed }: Options) {
       setConnected(true);
     });
     connection.on('room:ready', (data: Features) => setFeatures((current) => current.calls ? current : data));
-    connection.on('message:new', (message: ChatMessage) => setMessages((current) => mergeMessages(current, [message])));
+    connection.on('message:new', (message: ChatMessage) => {
+      const owned = Boolean(connection.id && message.socket_id === connection.id);
+      setMessages((current) => mergeMessages(current, [{ ...message, owned }]));
+    });
+    connection.on('message:changed', (message: ChatMessage) => {
+      setMessages((current) => mergeMessages(current, [message]));
+    });
     connection.on('history:cleared', () => setMessages([]));
     connection.on('typing:update', ({ username, typing }: { username: string; typing: boolean }) => {
       setTypingUsers((current) => typing ? [...new Set([...current, username])] : current.filter((name) => name !== username));

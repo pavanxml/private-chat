@@ -11,13 +11,13 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantClasses: Record<Variant, string> = {
   primary:
-    'bg-brand-600 text-white hover:bg-brand-700 focus-visible:ring-brand-500 disabled:bg-brand-400',
+    'bg-[var(--accent)] text-[color:var(--action-text)] hover:bg-[var(--accent-strong)] focus-visible:ring-[var(--accent)]',
   secondary:
-    'bg-gray-100 text-gray-900 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700 focus-visible:ring-gray-400',
+    'bg-[var(--accent-soft)] text-[color:var(--accent-ink)] hover:bg-[var(--panel)] focus-visible:ring-[var(--accent)]',
   danger:
     'bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500 disabled:bg-red-400',
   ghost:
-    'bg-transparent text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800 focus-visible:ring-gray-400',
+    'bg-transparent text-[color:var(--muted)] hover:bg-[var(--accent-soft)] focus-visible:ring-[var(--accent)]',
 };
 
 const sizeClasses: Record<Size, string> = {
@@ -33,7 +33,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         disabled={disabled || isLoading}
         className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors
-          focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900
+          focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface)]
           disabled:cursor-not-allowed disabled:opacity-70
           ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
         {...rest}

@@ -31,8 +31,8 @@ async function uploadFile(req, res, next) {
     const socket = io?.sockets.sockets.get(req.body.socketId);
     const socketId = socket?.data.guestToken === extractToken(req) ? socket.id : null;
     const result = await pool.query(
-      `INSERT INTO messages (room_id, sender_name, content, message_type, file_url, file_name, file_size, socket_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `INSERT INTO messages (room_id, sender_name, content, message_type, file_url, file_name, file_size, socket_id, sender_session_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING id, sender_name, socket_id, content, message_type, file_url, file_name, file_size, created_at`,
       [
         req.guest.roomId,
@@ -43,6 +43,7 @@ async function uploadFile(req, res, next) {
         originalname,
         size,
         socketId,
+        req.guest.sessionId,
       ]
     );
 
@@ -55,7 +56,7 @@ async function uploadFile(req, res, next) {
     }
 
     void notifyRoom(req.guest.roomId, req.guest.sessionId, message.id);
-    return res.status(201).json({ success: true, data: message });
+    return res.status(201).json({ success: true, data: { ...message, owned: true } });
   } catch (err) {
     if (!saved && req.file) await unlink(req.file.path).catch(() => {});
     return next(err);

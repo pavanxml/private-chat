@@ -28,7 +28,7 @@ export default function CredentialResultModal({ credential, onClose }: Credentia
   return (
     <Modal isOpen={!!credential} onClose={onClose} title="Credentials Generated">
       <div className="flex flex-col gap-3">
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-sm text-[color:var(--muted)]">
           Share these details with the guest. The password is shown only once — copy it now.
         </p>
 
@@ -47,15 +47,15 @@ export default function CredentialResultModal({ credential, onClose }: Credentia
 function FieldRow({ label, value, onCopy }: { label: string; value: string; onCopy: () => void }) {
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-xs font-medium uppercase tracking-wide text-gray-400">{label}</span>
+      <span className="text-xs font-medium uppercase tracking-wide text-[color:var(--muted)]">{label}</span>
       <div className="flex items-center gap-2">
-        <code className="flex-1 truncate rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-800 dark:bg-gray-800 dark:text-gray-100">
+        <code className="flex-1 truncate rounded-lg bg-[var(--panel)] px-3 py-2 text-sm">
           {value}
         </code>
         <button
           onClick={onCopy}
           aria-label={`Copy ${label}`}
-          className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+          className="rounded-lg p-2 text-[color:var(--muted)] hover:bg-[var(--accent-soft)] hover:text-[color:var(--accent-ink)]"
         >
           <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path

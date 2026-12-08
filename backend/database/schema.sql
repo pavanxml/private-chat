@@ -57,10 +57,13 @@ CREATE TABLE IF NOT EXISTS messages (
     room_id         INTEGER      NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
     sender_name     VARCHAR(64)  NOT NULL,
     socket_id       VARCHAR(64),
+    sender_session_id CHAR(64),
     content         TEXT         NOT NULL,
     message_type    VARCHAR(16)  NOT NULL DEFAULT 'text'  -- text | system
                         CHECK (message_type IN ('text', 'system')),
-    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    edited_at       TIMESTAMPTZ,
+    deleted_at      TIMESTAMPTZ
 );
 
 CREATE INDEX IF NOT EXISTS idx_messages_room_id ON messages(room_id);
