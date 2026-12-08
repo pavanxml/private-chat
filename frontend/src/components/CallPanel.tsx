@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Maximize2, Mic, MicOff, Minimize2, Phone, PhoneOff, Video, VideoOff } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { GripVertical, Maximize2, Mic, MicOff, Minimize2, MonitorOff, MonitorUp, Phone, PhoneOff, Video, VideoOff } from 'lucide-react';
 import type { useRoomCall } from '@/hooks/useRoomCall';
 import { getAvatarInitials } from './ChatSettings';
 
-function Media({ stream, local, video }: { stream: MediaStream; local?: boolean; video: boolean }) {
+function Media({ stream, local, video, screen }: { stream: MediaStream; local?: boolean; video: boolean; screen?: boolean }) {
   const ref = useRef<HTMLMediaElement>(null);
   useEffect(() => {
     const element = ref.current;
@@ -14,12 +14,27 @@ function Media({ stream, local, video }: { stream: MediaStream; local?: boolean;
   }, [local, stream, video]);
   return video ? (
     <video ref={ref as React.RefObject<HTMLVideoElement>} autoPlay muted={local} playsInline
-      className={local ? 'call-self' : 'call-remote'} aria-label={local ? 'Your camera' : 'Remote camera'} />
+      className={local ? (screen ? 'call-self call-self-screen' : 'call-self') : 'call-remote'}
+      aria-label={screen ? 'Your shared screen' : local ? 'Your camera' : 'Remote video'} />
   ) : <audio ref={ref as React.RefObject<HTMLAudioElement>} autoPlay aria-label="Call audio" />;
 }
 
 type Controller = ReturnType<typeof useRoomCall>;
 type Call = NonNullable<Controller['call']>;
+
+type Position = { x: number; y: number };
+const directions = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+};
+
+function clampPosition(panel: HTMLElement, host: HTMLElement, { x, y }: Position): Position {
+  const inset = 8;
+  const clamp = (value: number, limit: number) => Math.max(0, Math.min(Math.max(inset, value), limit - inset));
+  return { x: clamp(x, host.clientWidth - panel.offsetWidth), y: clamp(y, host.clientHeight - panel.offsetHeight) };
+}
 
 function CallDuration() {
   const started = useRef(Date.now());
@@ -34,37 +49,106 @@ function CallDuration() {
   </time>;
 }
 
-function CallButton({ label, onClick, tone, pressed, children }: {
+function CallButton({ label, onClick, tone, pressed, disabled, children }: {
   label: string;
   onClick: () => void;
   tone?: 'answer' | 'end';
   pressed?: boolean;
+  disabled?: boolean;
   children: ReactNode;
 }) {
-  return <button type="button" className="call-button" data-tone={tone} aria-pressed={pressed} onClick={onClick}>
+  return <button type="button" className="call-button" data-tone={tone} aria-label={label} title={label}
+    aria-pressed={pressed} disabled={disabled} onClick={onClick}>
     {children}<span>{label}</span>
   </button>;
 }
 
 function CallCard({ call, controller }: { call: Call; controller: Controller }) {
-  const { accept, end, toggle } = controller;
+  const { accept, end, toggle, screenShare } = controller;
   const [minimized, setMinimized] = useState(false);
+  const [position, setPosition] = useState<Position | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const handleRef = useRef<HTMLButtonElement>(null);
+  const drag = useRef<{ id: number; start: Position; offset: Position } | null>(null);
   const video = call.mode === 'video';
   const active = call.phase === 'connecting' || call.phase === 'connected';
   const incoming = call.phase === 'incoming';
   const showStage = video && active;
+  const sharing = Boolean(screenShare.stream);
+  const preview = screenShare.stream ?? (call.cameraOff ? undefined : call.local);
   const status = {
     incoming: `Incoming ${call.mode} call`,
     calling: call.id ? `Calling · ${call.mode}` : 'Getting ready…',
     connecting: 'Connecting…',
-    connected: `${video ? 'Video' : 'Audio'} call connected`,
+    connected: sharing ? 'Sharing your screen' : `${video ? 'Video' : 'Audio'} call connected`,
   }[call.phase];
 
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const host = panel?.parentElement;
+    if (!minimized || !panel || !host) return;
+    const keepInView = () => setPosition((current) => {
+      if (!current) return current;
+      const clamped = clampPosition(panel, host, current);
+      return current.x === clamped.x && current.y === clamped.y ? current : clamped;
+    });
+    keepInView();
+    const observer = new ResizeObserver(keepInView);
+    observer.observe(host);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [minimized]);
+
+  function move(position: Position) {
+    const panel = panelRef.current;
+    const host = panel?.parentElement;
+    if (panel && host) setPosition(clampPosition(panel, host, position));
+  }
+
+  function beginDrag(event: PointerEvent<HTMLDivElement>) {
+    if (!minimized || event.button !== 0 || !event.isPrimary) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    event.preventDefault();
+    handleRef.current?.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = {
+      id: event.pointerId,
+      start: { x: event.clientX, y: event.clientY },
+      offset: { x: panel.offsetLeft, y: panel.offsetTop },
+    };
+  }
+
+  function moveDrag(event: PointerEvent<HTMLDivElement>) {
+    const active = drag.current;
+    if (!active || active.id !== event.pointerId) return;
+    move({ x: active.offset.x + event.clientX - active.start.x, y: active.offset.y + event.clientY - active.start.y });
+  }
+
+  function endDrag(event: PointerEvent<HTMLDivElement>) {
+    if (drag.current?.id === event.pointerId) drag.current = null;
+  }
+
+  function moveWithKeys(event: KeyboardEvent<HTMLButtonElement>) {
+    const direction = directions[event.key as keyof typeof directions];
+    const panel = panelRef.current;
+    if (!direction || !panel) return;
+    event.preventDefault();
+    const step = event.shiftKey ? 48 : 16;
+    move({ x: panel.offsetLeft + step * direction.x, y: panel.offsetTop + step * direction.y });
+  }
+
   return (
-    <section className="call-panel" aria-label={video ? 'Video call' : 'Audio call'}
-      data-video={showStage} data-minimized={minimized}>
+    <section ref={panelRef} className="call-panel" aria-label={video ? 'Video call' : 'Audio call'}
+      data-video={showStage} data-minimized={minimized}
+      style={minimized && position ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' } : undefined}>
       <div className="call-header">
-        <div className="call-person">
+        <div className="call-person" onPointerDown={beginDrag} onPointerMove={moveDrag}
+          onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
+          {minimized && <button ref={handleRef} type="button" className="chat-icon call-drag-handle"
+            aria-label="Move floating call with arrow keys" title="Drag to move the call" onKeyDown={moveWithKeys}>
+            <GripVertical size={17} aria-hidden="true" />
+          </button>}
           <span className="avatar call-avatar" aria-hidden="true">{getAvatarInitials(call.name)}</span>
           <div>
             <strong>{call.name}</strong>
@@ -74,20 +158,20 @@ function CallCard({ call, controller }: { call: Call; controller: Controller }) 
         <div className="call-header-actions">
           {call.phase === 'connected' && <CallDuration />}
           {showStage && (
-            <button type="button" className="chat-icon" aria-label={minimized ? 'Show call video' : 'Minimize call video'}
-              title={minimized ? 'Show video' : 'Minimize video'} onClick={() => setMinimized(!minimized)}>
+            <button type="button" className="chat-icon" aria-label={minimized ? 'Expand video call' : 'Float video call'}
+              title={minimized ? 'Expand video call' : 'Float video call'} onClick={() => setMinimized(!minimized)}>
               {minimized ? <Maximize2 size={17} /> : <Minimize2 size={17} />}
             </button>
           )}
         </div>
       </div>
       {showStage && (
-        <div className="call-stage" aria-hidden={minimized}>
+        <div className="call-stage">
           {call.remote
             ? <Media stream={call.remote} video />
             : <div className="call-placeholder"><span className="avatar">{getAvatarInitials(call.name)}</span><span>Waiting for video</span></div>}
-          {call.local && !call.cameraOff && (
-            <div className="call-preview"><Media stream={call.local} local video /><span>You</span></div>
+          {preview && (
+            <div className="call-preview"><Media stream={preview} local video screen={sharing} /><span>{sharing ? 'Screen' : 'You'}</span></div>
           )}
         </div>
       )}
@@ -101,9 +185,15 @@ function CallCard({ call, controller }: { call: Call; controller: Controller }) 
             {call.muted ? <MicOff size={18} /> : <Mic size={18} />}
           </CallButton>
         )}
-        {active && video && call.local && (
+        {active && video && call.local && !sharing && (
           <CallButton label={call.cameraOff ? 'Start video' : 'Stop video'} pressed={call.cameraOff ?? false} onClick={() => toggle('video')}>
             {call.cameraOff ? <VideoOff size={18} /> : <Video size={18} />}
+          </CallButton>
+        )}
+        {video && call.phase === 'connected' && screenShare.supported && (
+          <CallButton label={sharing ? 'Stop sharing' : 'Share screen'} pressed={sharing} disabled={screenShare.busy}
+            onClick={() => { void screenShare.toggle(); }}>
+            {sharing ? <MonitorOff size={18} /> : <MonitorUp size={18} />}
           </CallButton>
         )}
         <CallButton label={incoming ? 'Decline' : call.phase === 'calling' ? 'Cancel call' : 'End call'} tone="end" onClick={end}>

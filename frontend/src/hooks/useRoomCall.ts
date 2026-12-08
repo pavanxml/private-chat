@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
+import { useScreenShare } from './useScreenShare';
 
 export type CallMode = 'audio' | 'video';
 type Phase = 'incoming' | 'calling' | 'connecting' | 'connected';
@@ -28,6 +29,8 @@ export function useRoomCall(socket: Socket | null, iceServers: RTCIceServer[], n
   const [call, setCall] = useState<Call | null>(null);
   const current = useRef<Call | null>(null);
   const peer = useRef<RTCPeerConnection | null>(null);
+  const screenShare = useScreenShare(peer, notify);
+  const clearScreenShare = screenShare.clear;
   const candidates = useRef<RTCIceCandidateInit[]>([]);
   const connectionTimer = useRef<ReturnType<typeof setTimeout>>();
   const update = useCallback((next: Call | null) => {
@@ -41,11 +44,12 @@ export function useRoomCall(socket: Socket | null, iceServers: RTCIceServer[], n
     clearTimeout(connectionTimer.current);
     const connection = peer.current;
     peer.current = null;
+    clearScreenShare();
     connection?.close();
     active?.local?.getTracks().forEach((track) => track.stop());
     candidates.current = [];
     update(null);
-  }, [socket, update]);
+  }, [clearScreenShare, socket, update]);
 
   const fail = useCallback((error: unknown) => {
     if (!current.current) return;
@@ -211,5 +215,6 @@ export function useRoomCall(socket: Socket | null, iceServers: RTCIceServer[], n
     update({ ...active, ...(type === 'audio' ? { muted: !enabled } : { cameraOff: !enabled }) });
   };
 
-  return { call, start, accept, toggle, end: () => finish(call?.phase === 'incoming' ? 'declined' : call?.phase === 'calling' ? 'cancelled' : 'ended') };
+  return { call, start, accept, toggle, screenShare,
+    end: () => finish(call?.phase === 'incoming' ? 'declined' : call?.phase === 'calling' ? 'cancelled' : 'ended') };
 }

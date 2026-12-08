@@ -70,13 +70,14 @@ function Room({ session }: { session: Guest }) {
 
   const leave = useCallback(() => { logout(); navigate('/'); }, [logout, navigate]);
   const error = useCallback((reason: unknown) => showToast(extractErrorMessage(reason), 'error'), [showToast]);
+  const reportCallError = useCallback((message: string) => showToast(message, 'error'), [showToast]);
   const removed = useCallback((message: string) => { showToast(message, 'error'); leave(); }, [leave, showToast]);
   const chat = useChatSocket({ token: session.token, onRoomClosed: removed });
   const { messages, setMessages, connected, members, socket, features } = chat;
   const onlineSenders = new Set(members.flatMap(({ id, presenceId }) => presenceId ? [presenceId, id] : [id]).filter(Boolean));
   const displayMessages = useVisibleMessages(messages);
   const isOwnMessage = useMessageOwnership(session.roomId, session.username, socket?.id, members);
-  const calls = useRoomCall(socket, features.iceServers, error);
+  const calls = useRoomCall(socket, features.iceServers, reportCallError);
   const alerts = useRoomNotifications(socket, session.roomId, session.roomCode, session.token);
   const leaveWithCleanup = () => { void alerts.disable().catch(() => {}); leave(); };
   const others = members.filter((member) => member.id !== socket?.id);
