@@ -1,4 +1,5 @@
 import axios, { AxiosError } from 'axios';
+import { readAuthSession } from './authSession';
 
 // In development Vite proxies /api → localhost:5000.
 // In production (Netlify) VITE_API_URL must be set to the deployed backend URL,
@@ -13,7 +14,7 @@ const client = axios.create({
 });
 
 client.interceptors.request.use((config) => {
-  const token = localStorage.getItem('pc_token');
+  const token = readAuthSession()?.token;
   if (token && !config.headers.Authorization) {
     config.headers = config.headers ?? {};
     config.headers.Authorization = `Bearer ${token}`;

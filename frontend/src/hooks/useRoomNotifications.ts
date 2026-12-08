@@ -5,7 +5,7 @@ import type { ChatMessage } from '@/types';
 
 let worker: Promise<ServiceWorkerRegistration> | undefined;
 function readyWorker() {
-  worker ??= navigator.serviceWorker.register('/sw.js')
+  worker ??= navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
     .then(() => navigator.serviceWorker.ready)
     .catch((error) => { worker = undefined; throw error; });
   return worker;
@@ -50,7 +50,8 @@ export function useRoomNotifications(socket: Socket | null, roomId: number, code
     setWorking(true);
     try {
       if (mode) { await disable(); return; }
-      if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications are blocked in your browser settings.');
+      const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+      if (permission !== 'granted') throw new Error('Allow notifications for Private Chat in your browser, then try again.');
       const registration = await readyWorker();
       let next: 'open' | 'push' = 'open';
       try {
@@ -72,8 +73,22 @@ export function useRoomNotifications(socket: Socket | null, roomId: number, code
     } finally { setWorking(false); }
   };
 
+  const test = async () => {
+    if (Notification.permission !== 'granted') {
+      throw new Error('Allow notifications for Private Chat in your browser, then try again.');
+    }
+    const registration = await readyWorker();
+    await registration.showNotification('Private Chat test notification', {
+      body: 'Desktop alerts are enabled for this room.',
+      icon: '/icon-192.png',
+      tag: 'private-chat-test',
+      data: { path },
+    });
+  };
+
   useEffect(() => {
     if (!mode || !socket || !supported) return;
+    void readyWorker().catch(() => {});
     let subscribed = true;
     const calls = new Set<string>();
     const show = (kind: 'message' | 'call', notificationId: string) => {
@@ -107,5 +122,5 @@ export function useRoomNotifications(socket: Socket | null, roomId: number, code
     };
   }, [mode, path, socket, supported]);
 
-  return { supported, mode, working, toggle, disable };
+  return { supported, mode, working, toggle, disable, test };
 }

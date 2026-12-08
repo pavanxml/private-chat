@@ -160,6 +160,12 @@ function Room({ session }: { session: Guest }) {
                   Room notifications <span>{alerts.mode === 'open' ? 'On while open' : alerts.mode ? 'On' : 'Off'}</span>
                 </button>
               )}
+              {alerts.mode && (
+                <button type="button" className="chat-setting-toggle" disabled={alerts.working}
+                  onClick={() => void alerts.test().catch(error)}>
+                  <Bell size={18} aria-hidden="true" /> Send a test notification
+                </button>
+              )}
               {readOwnerToken() && <button type="button" className="chat-setting-toggle" onClick={() => navigate('/my-room')}>
                 <MessageCirclePlus size={18} aria-hidden="true" /> My room
               </button>}
