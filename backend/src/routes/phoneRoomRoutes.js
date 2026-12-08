@@ -9,7 +9,7 @@ const { AppError } = require('../middleware/errorHandler');
 const validate = require('../middleware/validate');
 const { generateRoomCode } = require('../utils/generateId');
 const { generateCredentials } = require('../controllers/credentialController');
-const { normalizePhone, phoneOwnerKey, sendCode, checkCode } = require('../utils/phoneVerification');
+const { normalizePhone, phoneOwnerKey, isVerificationId, sendCode, checkCode } = require('../utils/phoneVerification');
 
 const router = express.Router();
 const verificationWindow = 15 * 60 * 1000;
@@ -35,7 +35,7 @@ router.post('/verification/start',
   readPhone,
   limit(3, 'Too many codes requested for this number. Try again later.', (req) => req.phoneKey),
   run(async (req, res) => {
-    const sid = await sendCode(req.phoneNumber);
+    const sid = await sendCode(req.phoneNumber, req.phoneKey);
     const challenge = jwt.sign({ role: 'phone_challenge', sub: req.phoneKey, sid }, env.JWT_SECRET, { expiresIn: '10m' });
     res.set('Cache-Control', 'no-store').json({ success: true, data: { challenge } });
   })
@@ -52,10 +52,10 @@ router.post('/verification/check',
     } catch {
       throw new AppError('Request a new verification code.', 400);
     }
-    if (challenge.role !== 'phone_challenge' || !/^[a-f0-9]{64}$/.test(challenge.sub) || !/^VE[0-9a-f]{32}$/i.test(challenge.sid)) {
+    if (challenge.role !== 'phone_challenge' || !/^[a-f0-9]{64}$/.test(challenge.sub) || !isVerificationId(challenge.sid)) {
       throw new AppError('Request a new verification code.', 400);
     }
-    if (!await checkCode(challenge.sid, req.body.code)) {
+    if (!await checkCode(challenge.sid, challenge.sub, req.body.code)) {
       throw new AppError('The code is incorrect or expired.', 400);
     }
     const token = jwt.sign({ role: 'room_owner', sub: challenge.sub }, env.JWT_SECRET, { expiresIn: '30m' });

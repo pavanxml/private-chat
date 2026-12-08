@@ -1,6 +1,7 @@
 const { createHmac } = require('node:crypto');
 const env = require('../config/env');
 const { AppError } = require('../middleware/errorHandler');
+const textbee = require('./textbeeVerification');
 
 const verificationSidPattern = /^VE[0-9a-f]{32}$/i;
 
@@ -12,9 +13,14 @@ function normalizePhone(value) {
   return number;
 }
 
-function requireVerificationConfig() {
+function requireOwnerSecret() {
+  if (!env.PHONE_OWNER_SECRET || env.PHONE_OWNER_SECRET.length < 32) {
+    throw new AppError('Mobile verification is currently unavailable.', 503);
+  }
+}
+
+function requireTwilioConfig() {
   if (
-    !env.PHONE_OWNER_SECRET || env.PHONE_OWNER_SECRET.length < 32 ||
     !/^VA[0-9a-f]{32}$/i.test(env.TWILIO_VERIFY_SERVICE_SID) ||
     !/^SK[0-9a-f]{32}$/i.test(env.TWILIO_API_KEY_SID) || !env.TWILIO_API_KEY_SECRET
   ) {
@@ -23,12 +29,16 @@ function requireVerificationConfig() {
 }
 
 function phoneOwnerKey(number) {
-  requireVerificationConfig();
+  requireOwnerSecret();
   return createHmac('sha256', env.PHONE_OWNER_SECRET).update(number).digest('hex');
 }
 
+function isVerificationId(id) {
+  return typeof id === 'string' && (verificationSidPattern.test(id) || textbee.challengeIdPattern.test(id));
+}
+
 async function verifyRequest(endpoint, fields) {
-  requireVerificationConfig();
+  requireTwilioConfig();
   const credentials = Buffer.from(`${env.TWILIO_API_KEY_SID}:${env.TWILIO_API_KEY_SECRET}`).toString('base64');
   const url = `https://verify.twilio.com/v2/Services/${env.TWILIO_VERIFY_SERVICE_SID}/${endpoint}`;
   try {
@@ -43,7 +53,8 @@ async function verifyRequest(endpoint, fields) {
   }
 }
 
-async function sendCode(phone) {
+async function sendCode(phone, phoneKey) {
+  if (env.TEXTBEE_API_KEY) return textbee.sendCode(phone, phoneKey);
   const response = await verifyRequest('Verifications', { To: phone, Channel: 'sms' });
   if (response.status === 429) throw new AppError('Too many code requests. Try again later.', 429);
   if (response.status === 400) throw new AppError('The code could not be sent to that number. Check the number and try again.', 400);
@@ -55,7 +66,9 @@ async function sendCode(phone) {
   return result.sid;
 }
 
-async function checkCode(verificationSid, code) {
+async function checkCode(verificationSid, phoneKey, code) {
+  requireOwnerSecret();
+  if (textbee.challengeIdPattern.test(verificationSid)) return textbee.checkCode(verificationSid, phoneKey, code);
   const response = await verifyRequest('VerificationCheck', { VerificationSid: verificationSid, Code: code });
   if (response.status === 429) throw new AppError('Too many attempts. Request a new code later.', 429);
   if ([400, 404].includes(response.status)) return false;
@@ -64,4 +77,4 @@ async function checkCode(verificationSid, code) {
   return result?.sid === verificationSid && result.status === 'approved' && result.valid === true;
 }
 
-module.exports = { normalizePhone, phoneOwnerKey, sendCode, checkCode };
+module.exports = { normalizePhone, phoneOwnerKey, isVerificationId, sendCode, checkCode };

@@ -34,7 +34,9 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
           SELECT 1 FROM pg_constraint
           WHERE conrelid = to_regclass('messages') AND conname = 'messages_media_type_check'
         )
-      ) AS media_ready, to_regclass('idx_chat_rooms_phone_owner') IS NOT NULL AS phone_rooms_ready
+      ) AS media_ready,
+      to_regclass('idx_chat_rooms_phone_owner') IS NOT NULL AS phone_rooms_ready,
+      to_regclass('phone_verifications') IS NOT NULL AS phone_verifications_ready
     `);
     if (!state.base_ready) {
       const schema = await fs.readFile(path.join(__dirname, 'schema.sql'), 'utf8');
@@ -46,6 +48,20 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
         ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS owner_phone_key CHAR(64);
         CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_rooms_phone_owner
           ON chat_rooms(owner_phone_key) WHERE owner_phone_key IS NOT NULL;
+      `);
+    }
+    if (!state.phone_verifications_ready) {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS phone_verifications (
+          owner_phone_key CHAR(64) PRIMARY KEY,
+          challenge_id UUID NOT NULL,
+          code_hash TEXT NOT NULL,
+          expires_at TIMESTAMPTZ NOT NULL,
+          retry_at TIMESTAMPTZ NOT NULL,
+          attempts SMALLINT NOT NULL DEFAULT 0,
+          consumed BOOLEAN NOT NULL DEFAULT FALSE
+        );
+        CREATE INDEX IF NOT EXISTS idx_phone_verifications_expiry ON phone_verifications(expires_at);
       `);
     }
 
