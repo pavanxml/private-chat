@@ -7,6 +7,7 @@ const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 const authRoutes = require('./routes/authRoutes');
 const roomRoutes = require('./routes/roomRoutes');
+const phoneRoomRoutes = require('./routes/phoneRoomRoutes');
 const credentialRoutes = require('./routes/credentialRoutes');
 const messageRoutes = require('./routes/messageRoutes');
 const uploadRoutes = require('./routes/uploadRoutes');
@@ -56,6 +57,7 @@ function createApp() {
   // ---- Routes ----
   app.use('/api/auth', authRoutes);
   app.use('/api/rooms', roomRoutes);
+  app.use('/api/phone-rooms', phoneRoomRoutes);
   app.use('/api/credentials', credentialRoutes);
   app.use('/api/guest/rooms', messageRoutes);
   app.use('/api/guest/rooms', uploadRoutes);

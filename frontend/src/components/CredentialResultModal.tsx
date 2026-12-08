@@ -14,7 +14,7 @@ export default function CredentialResultModal({ credential, onClose }: Credentia
   if (!credential) return null;
 
   const fullUrl = `${window.location.origin}${credential.joinUrl}`;
-  const shareText = `Join the chat:\nURL: ${fullUrl}\nUsername: ${credential.username}\nPassword: ${credential.password}`;
+  const shareText = `Join Private Chat\n${fullUrl}\nRoom code: ${credential.roomCode}\nUsername: ${credential.username}\nPassword: ${credential.password}`;
 
   const copyToClipboard = async (text: string, label: string) => {
     try {
@@ -37,8 +37,15 @@ export default function CredentialResultModal({ credential, onClose }: Credentia
         <FieldRow label="Password" value={credential.password} onCopy={() => copyToClipboard(credential.password, 'Password')} />
 
         <Button variant="secondary" className="mt-2 w-full" onClick={() => copyToClipboard(shareText, 'All details')}>
-          Copy All Details
+          Copy invite
         </Button>
+        {typeof navigator.share === 'function' && (
+          <Button variant="ghost" onClick={() => {
+            void navigator.share({ text: shareText }).catch((error) => {
+              if (error?.name !== 'AbortError') showToast('Could not share the invite.', 'error');
+            });
+          }}>Share invite</Button>
+        )}
       </div>
     </Modal>
   );

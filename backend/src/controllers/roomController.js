@@ -55,7 +55,9 @@ async function listRooms(req, res, next) {
 async function getRoom(req, res, next) {
   try {
     const { id } = req.params;
-    const result = await pool.query('SELECT * FROM chat_rooms WHERE id = $1', [id]);
+    const result = await pool.query(
+      'SELECT id, room_code, name, status, created_by, created_at, closed_at FROM chat_rooms WHERE id = $1', [id]
+    );
     if (result.rows.length === 0) throw new AppError('Room not found.', 404);
     return res.json({ success: true, data: result.rows[0] });
   } catch (err) {
@@ -105,6 +107,7 @@ async function deleteRoom(req, res, next) {
     const { id } = req.params;
     const result = await pool.query('DELETE FROM chat_rooms WHERE id = $1 RETURNING id', [id]);
     if (result.rows.length === 0) throw new AppError('Room not found.', 404);
+    req.app.get('socketBridge')?.broadcastRoomClosed(result.rows[0].id);
     return res.json({ success: true, message: 'Room deleted.' });
   } catch (err) {
     return next(err);

@@ -8,12 +8,17 @@ import AdminLoginPage from '@/pages/AdminLoginPage';
 import AdminDashboardPage from '@/pages/AdminDashboardPage';
 import ChatRoomPage from '@/pages/ChatRoomPage';
 import ErrorPage from '@/pages/ErrorPage';
+import PhoneRoomsPage from '@/pages/PhoneRoomsPage';
 
 const router = createBrowserRouter([
   {
     path: '/',
     element: <RoomLoginPage />,
     errorElement: <ErrorPage />,
+  },
+  {
+    path: '/my-room',
+    element: <PhoneRoomsPage />,
   },
   {
     path: '/chat/:roomCode',

@@ -57,4 +57,17 @@ function requireGuest(req, res, next) {
   }
 }
 
-module.exports = { requireAdmin, requireGuest, extractToken, guestSessionId };
+function requireRoomOwner(req, res, next) {
+  try {
+    const payload = jwt.verify(extractToken(req), env.JWT_SECRET);
+    if (payload.role === 'room_owner' && /^[a-f0-9]{64}$/.test(payload.sub)) {
+      req.roomOwnerKey = payload.sub;
+      return next();
+    }
+  } catch {
+    // Missing and expired owner sessions use the same sign-in flow.
+  }
+  return res.status(401).json({ success: false, message: 'Verify your mobile number again to manage your room.' });
+}
+
+module.exports = { requireAdmin, requireGuest, requireRoomOwner, extractToken, guestSessionId };

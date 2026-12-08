@@ -164,11 +164,12 @@ function initSocket(io) {
 
         const systemMsg = await pool.query(
           `INSERT INTO messages (room_id, sender_name, content, message_type)
-           VALUES ($1, $2, $3, 'system') RETURNING id, sender_name, content, message_type, created_at`,
+           SELECT id, $2, $3, 'system' FROM chat_rooms WHERE id = $1
+           RETURNING id, sender_name, content, message_type, created_at`,
           [roomId, username, `${username} left the chat.`]
         );
 
-        io.to(roomChannel).emit('message:new', systemMsg.rows[0]);
+        if (systemMsg.rows.length) io.to(roomChannel).emit('message:new', systemMsg.rows[0]);
 
 
 

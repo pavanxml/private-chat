@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowDown, AudioLines, Bell, BellOff, LogOut, MessageCircle, Phone, Search, Users, Video, X } from 'lucide-react';
+import { ArrowDown, AudioLines, Bell, BellOff, LogOut, MessageCircle, MessageCirclePlus, Phone, Search, Users, Video, X } from 'lucide-react';
 import ChatSettings, { getAvatarInitials, useChatAvatar } from '@/components/ChatSettings';
 import MessageBubble, { type MessageAction } from '@/components/MessageBubble';
 import MessageActionDialog from '@/components/MessageActionDialog';
@@ -14,6 +14,7 @@ import { changeMessage, getRoomMessages, uploadFile } from '@/api/rooms';
 import { useMessageOwnership } from '@/hooks/useMessageOwnership';
 import { useRoomNotifications } from '@/hooks/useRoomNotifications';
 import client, { extractErrorMessage } from '@/api/client';
+import { readOwnerToken } from '@/api/phoneRooms';
 import type { ChatMessage } from '@/types';
 
 const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
@@ -75,7 +76,7 @@ function Room({ session }: { session: Guest }) {
   const displayMessages = useVisibleMessages(messages);
   const isOwnMessage = useMessageOwnership(session.roomId, session.username, socket?.id, members);
   const calls = useRoomCall(socket, features.iceServers, error);
-  const alerts = useRoomNotifications(socket, session.roomId, session.roomCode, session.username);
+  const alerts = useRoomNotifications(socket, session.roomId, session.roomCode, session.token);
   const leaveWithCleanup = () => { void alerts.disable().catch(() => {}); leave(); };
   const others = members.filter((member) => member.id !== socket?.id);
   const canCall = features.calls && connected && !calls.call && others.some(({ id }) => Boolean(id));
@@ -153,9 +154,12 @@ function Room({ session }: { session: Guest }) {
                 <button type="button" className="chat-setting-toggle" aria-pressed={Boolean(alerts.mode)}
                   disabled={alerts.working} onClick={() => void alerts.toggle().catch(error)}>
                   {alerts.mode ? <Bell size={18} aria-hidden="true" /> : <BellOff size={18} aria-hidden="true" />}
-                  Room notifications <span>{alerts.mode ? 'On' : 'Off'}</span>
+                  Room notifications <span>{alerts.mode === 'open' ? 'On while open' : alerts.mode ? 'On' : 'Off'}</span>
                 </button>
               )}
+              {readOwnerToken() && <button type="button" className="chat-setting-toggle" onClick={() => navigate('/my-room')}>
+                <MessageCirclePlus size={18} aria-hidden="true" /> My room
+              </button>}
               <button type="button" className="chat-setting-toggle chat-settings-leave" onClick={leaveWithCleanup}>
                 <LogOut size={18} aria-hidden="true" /> Leave room
               </button>

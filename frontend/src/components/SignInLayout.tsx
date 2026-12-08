@@ -6,11 +6,12 @@ import { warmAuthBackend } from '@/api/auth';
 
 interface LayoutProps {
   admin?: boolean;
+  backToGuest?: boolean;
   title: string;
   description: string;
   children: ReactNode;
 }
-export function SignInLayout({ admin = false, title, description, children }: LayoutProps) {
+export function SignInLayout({ admin = false, backToGuest = admin, title, description, children }: LayoutProps) {
   useEffect(() => {
     const controller = new AbortController();
     void warmAuthBackend(controller.signal).catch(() => {});
@@ -31,9 +32,9 @@ export function SignInLayout({ admin = false, title, description, children }: La
         <p className="sign-in-description">{description}</p>
         {children}
       </section>
-      <Link className="sign-in-route" to={admin ? '/' : '/admin/login'}>
-        {admin ? <ArrowLeft size={15} aria-hidden="true" /> : <ShieldCheck size={15} aria-hidden="true" />}
-        {admin ? 'Guest login' : 'Admin login'}
+      <Link className="sign-in-route" to={backToGuest ? '/' : '/admin/login'}>
+        {backToGuest ? <ArrowLeft size={15} aria-hidden="true" /> : <ShieldCheck size={15} aria-hidden="true" />}
+        {backToGuest ? 'Guest login' : 'Admin login'}
       </Link>
     </main>
   );

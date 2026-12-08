@@ -14,7 +14,7 @@ const client = axios.create({
 
 client.interceptors.request.use((config) => {
   const token = localStorage.getItem('pc_token');
-  if (token) {
+  if (token && !config.headers.Authorization) {
     config.headers = config.headers ?? {};
     config.headers.Authorization = `Bearer ${token}`;
   }

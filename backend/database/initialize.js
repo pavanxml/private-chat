@@ -34,13 +34,20 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
           SELECT 1 FROM pg_constraint
           WHERE conrelid = to_regclass('messages') AND conname = 'messages_media_type_check'
         )
-      ) AS media_ready
+      ) AS media_ready, to_regclass('idx_chat_rooms_phone_owner') IS NOT NULL AS phone_rooms_ready
     `);
     if (!state.base_ready) {
       const schema = await fs.readFile(path.join(__dirname, 'schema.sql'), 'utf8');
       await client.query(schema);
     }
     if (!state.media_ready) await ensureMedia(client);
+    if (!state.phone_rooms_ready) {
+      await client.query(`
+        ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS owner_phone_key CHAR(64);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_rooms_phone_owner
+          ON chat_rooms(owner_phone_key) WHERE owner_phone_key IS NOT NULL;
+      `);
+    }
 
     if (bootstrapAdminHash) {
       await client.query(

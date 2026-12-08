@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Hash, LockKeyhole, UserRound } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Hash, LockKeyhole, MessageCirclePlus, UserRound } from 'lucide-react';
 import { SignInError, SignInField, SignInLayout, SignInSubmit } from '@/components/SignInLayout';
 import { roomLogin } from '@/api/auth';
 import { extractErrorMessage } from '@/api/client';
@@ -64,6 +64,7 @@ function RoomSignIn({ invite }: { invite?: string }) {
         <SignInError message={error} />
         <SignInSubmit loading={loading} />
       </form>
+      {!invite && <Link className="sign-in-room-link" to="/my-room"><MessageCirclePlus size={17} aria-hidden="true" /> Create or manage my room</Link>}
     </SignInLayout>
   );
 }

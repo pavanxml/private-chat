@@ -130,3 +130,29 @@ html:has(.sign-in)::-webkit-scrollbar { display: none; }
   .sign-in-input input { min-height: 37px; }
   .sign-in-route { min-height: 24px; }
 }
+.sign-in-room-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 9px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  color: var(--accent-ink);
+  font-size: 13px;
+  font-weight: 650;
+  text-align: center;
+}
+.sign-in-room-link:hover { background: var(--accent-soft); }
+.sign-in-room-link:focus-visible { outline: 2px solid var(--accent); }
+.owner-room-summary {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--outline);
+  border-radius: 11px;
+  background: var(--panel);
+  color: var(--text);
+}
+.owner-room-summary strong { overflow-wrap: anywhere; }
+.owner-room-summary span { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
