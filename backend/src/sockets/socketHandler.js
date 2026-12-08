@@ -3,7 +3,7 @@ const pool = require('../config/db');
 const env = require('../config/env');
 const logger = require('../utils/logger');
 
-// roomId -> Map<socketId, { displayName, typing }>  (in-memory mirror for fast typing broadcasts)
+// roomId -> Map<socketId, { displayName, presenceId, typing }>
 const roomPresence = new Map();
 const attachCalls = require('./calls');
 const { guestSessionId } = require('../middleware/auth');
@@ -11,7 +11,9 @@ const { notifyRoom } = require('../controllers/pushController');
 const { normalizeDisplayName, displayNameError } = require('../utils/displayName');
 
 function broadcastPresence(io, roomChannel, roomId) {
-  const members = Array.from(roomPresence.get(roomId) || [], ([id, user]) => ({ id, name: user.displayName }));
+  const members = Array.from(roomPresence.get(roomId) || [], ([id, user]) => ({
+    id, name: user.displayName, presenceId: user.presenceId,
+  }));
   io.to(roomChannel).emit('presence:update', { onlineUsers: members.map(({ name }) => name), count: members.length, members });
 }
 
@@ -70,7 +72,7 @@ function initSocket(io) {
 
       socket.user.displayName = roomResult.rows[0].display_name ?? socket.user.displayName;
       socket.join(roomChannel);
-      getRoomSockets(roomId).set(socket.id, { displayName: socket.user.displayName, typing: false });
+      getRoomSockets(roomId).set(socket.id, { displayName: socket.user.displayName, presenceId: sessionId, typing: false });
 
       await pool.query(
         `INSERT INTO active_users (room_id, display_name, socket_id) VALUES ($1, $2, $3)
@@ -169,7 +171,7 @@ function initSocket(io) {
         const result = await pool.query(
           `INSERT INTO messages (room_id, sender_name, socket_id, content, message_type, sender_session_id)
            VALUES ($1, $2, $3, $4, 'text', $5)
-           RETURNING id, sender_name, socket_id, content, message_type, created_at`,
+           RETURNING id, sender_name, socket_id, sender_session_id AS sender_presence_id, content, message_type, created_at`,
           [roomId, socket.user.displayName, socket.id, content, sessionId]
         );
 

@@ -4,7 +4,7 @@ const { unlink } = require('node:fs/promises');
 const path = require('node:path');
 const logger = require('../utils/logger');
 
-const changedFields = `m.id, m.sender_name, m.socket_id, m.content, m.message_type,
+const changedFields = `m.id, m.sender_name, m.socket_id, m.sender_session_id AS sender_presence_id, m.content, m.message_type,
                        m.file_url, m.file_name, m.file_size, m.created_at, m.edited_at, m.deleted_at`;
 
 /**

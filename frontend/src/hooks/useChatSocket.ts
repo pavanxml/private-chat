@@ -3,7 +3,7 @@ import type { Socket } from 'socket.io-client';
 import { connectSocket, disconnectSocket } from '@/api/socket';
 import type { ChatMessage } from '@/types';
 
-export type RoomMember = { id: string; name: string };
+export type RoomMember = { id: string; name: string; presenceId?: string };
 type Features = { calls: boolean; voice: boolean; attachments: boolean; messageActions: boolean; profileNames?: boolean; iceServers: RTCIceServer[] };
 
 const baseFeatures: Features = { calls: false, voice: false, attachments: false, messageActions: false, iceServers: [] };
@@ -42,9 +42,11 @@ export function useChatSocket({ token, onRoomClosed }: Options) {
 
   useEffect(() => {
     const connection = connectSocket(token);
+    let ownPresenceId: string | undefined;
     setSocket(connection);
     connection.on('connect', () => connection.emit('room:status'));
     connection.on('disconnect', () => {
+      ownPresenceId = undefined;
       setConnected(false);
       setMembers([]);
       setTyping({});
@@ -54,13 +56,16 @@ export function useChatSocket({ token, onRoomClosed }: Options) {
       if (!connection.active) onRoomClosed(error.message);
     });
     connection.on('presence:update', (payload: { members?: RoomMember[]; onlineUsers: string[] }) => {
+      const self = payload.members?.find((member) => member.id === connection.id);
+      ownPresenceId = self?.presenceId;
       setMembers(payload.members ?? payload.onlineUsers.map((name) => ({ id: '', name })));
-      setDisplayName(payload.members?.find((member) => member.id === connection.id)?.name);
+      setDisplayName(self?.name);
       setConnected(true);
     });
     connection.on('room:ready', (data: Features) => setFeatures((current) => current.calls ? current : data));
     connection.on('message:new', (message: ChatMessage) => {
-      const owned = Boolean(connection.id && message.socket_id === connection.id);
+      const owned = Boolean((connection.id && message.socket_id === connection.id) ||
+        (ownPresenceId && message.sender_presence_id === ownPresenceId));
       setMessages((current) => mergeMessages(current, [{ ...message, owned }]));
     });
     connection.on('message:changed', (message: ChatMessage) => {

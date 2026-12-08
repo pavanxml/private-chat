@@ -73,6 +73,7 @@ function Room({ session }: { session: Guest }) {
   const removed = useCallback((message: string) => { showToast(message, 'error'); leave(); }, [leave, showToast]);
   const chat = useChatSocket({ token: session.token, onRoomClosed: removed });
   const { messages, setMessages, connected, members, socket, features } = chat;
+  const onlineSenders = new Set(members.flatMap(({ id, presenceId }) => presenceId ? [presenceId, id] : [id]).filter(Boolean));
   const displayMessages = useVisibleMessages(messages);
   const isOwnMessage = useMessageOwnership(session.roomId, session.username, socket?.id, members);
   const calls = useRoomCall(socket, features.iceServers, error);
@@ -204,6 +205,7 @@ function Room({ session }: { session: Guest }) {
                 return <Fragment key={message.id}>
                   {!sameDay(message, previous) && <div className="thread-date">{day.format(new Date(message.created_at))}</div>}
                   <MessageBubble message={message} own={own} grouped={grouped} roomId={session.roomId}
+                    senderOnline={connected && onlineSenders.has(message.sender_presence_id ?? message.socket_id ?? '')}
                     privateAttachments={features.attachments}
                     onCopy={message.message_type === 'text' && navigator.clipboard
                       ? () => void copyMessage(message.content) : undefined}

@@ -137,7 +137,9 @@
 .message-content { display: flex; align-items: center; gap: 5px; }
 .message-own .message-content { justify-content: flex-end; }
 .message-row:not(.message-own) .message-actions { order: 1; }
-.message-name { padding: 0 4px; margin-bottom: 5px; color: var(--accent); font-size: 12px; font-weight: 650; }
+.message-name { display: flex; align-items: center; gap: 5px; padding: 0 4px; margin-bottom: 5px; color: var(--accent); font-size: 12px; font-weight: 650; }
+.message-name > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.message-name .online-dot { width: 6px; height: 6px; }
 .message-bubble {
   min-width: 0;
   padding: 8px 12px;

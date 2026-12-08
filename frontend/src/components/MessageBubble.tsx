@@ -9,6 +9,7 @@ interface Props {
   message: ChatMessage;
   own: boolean;
   grouped: boolean;
+  senderOnline: boolean;
   roomId: number;
   privateAttachments: boolean;
   onAction?: (action: MessageAction) => void;
@@ -68,7 +69,7 @@ function MessageOptions({ own, editable, onCopy, onAction }: {
   );
 }
 
-export default function MessageBubble({ message, own, grouped, roomId, privateAttachments, onAction, onCopy }: Props) {
+export default function MessageBubble({ message, own, grouped, senderOnline, roomId, privateAttachments, onAction, onCopy }: Props) {
   if (message.message_type === 'system') return <p className="chat-system">{message.content}</p>;
   return (
     <div className={`message-row ${own ? 'message-own' : ''} ${grouped ? 'message-grouped' : ''}`}>
@@ -76,7 +77,10 @@ export default function MessageBubble({ message, own, grouped, roomId, privateAt
         <div className="avatar avatar-small" data-hidden={grouped} aria-hidden="true">{message.sender_name.slice(0, 2)}</div>
       )}
       <div className="message-body">
-        {!own && !grouped && <div className="message-name">{message.sender_name}</div>}
+        {!own && !grouped && <div className="message-name">
+          <span>{message.sender_name}</span>
+          {senderOnline && <span className="online-dot" role="img" aria-label="Online" title="Online" />}
+        </div>}
         <div className="message-content" onPointerUp={(event) => {
           const target = event.target;
           if (event.pointerType !== 'touch' || !(target instanceof Element) || !target.closest('.message-bubble') ||

@@ -32,6 +32,7 @@ export interface GeneratedCredential extends Credential {
 export interface ChatMessage {
   id: number;
   sender_name: string;
+  sender_presence_id?: string | null;
   socket_id?: string | null;
   content: string;
   message_type: 'text' | 'system' | 'image' | 'file' | 'voice';

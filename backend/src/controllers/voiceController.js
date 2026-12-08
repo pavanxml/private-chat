@@ -29,7 +29,7 @@ async function sendVoice(req, res, next) {
         INSERT INTO messages (room_id, sender_name, socket_id, content, message_type, sender_session_id)
         SELECT id, $2, $3, 'Voice message', 'voice', $6
         FROM chat_rooms WHERE id = $1 AND status = 'open' FOR SHARE
-        RETURNING id, sender_name, socket_id, content, message_type, created_at
+        RETURNING id, sender_name, socket_id, sender_session_id AS sender_presence_id, content, message_type, created_at
       ), voice AS (
         INSERT INTO voice_notes (message_id, mime_type, audio)
         SELECT id, $4, $5 FROM message RETURNING message_id
