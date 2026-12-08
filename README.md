@@ -160,3 +160,11 @@ generate credentials to share with guests.
 
 See `backend/.env.example` and `frontend/.env.example` for the full list. At
 minimum, set a strong, random `JWT_SECRET` before deploying anywhere real.
+## Production messaging and media
+
+Deploy the backend to the existing Render service first, then deploy the frontend build to the existing Netlify site. The backend runs an additive media migration at startup and expects the existing PostgreSQL tables. Point `DATABASE_URL` to the live database or its restored backup. The development `db:migrate` command resets tables and must only be used on a disposable database.
+
+- `CORS_ORIGIN` should be the Netlify site origin. Build the frontend with `VITE_API_URL` set to the Render origin.
+- Calls use WebRTC with STUN by default. Set `WEBRTC_ICE_SERVERS` on Render to a JSON array of ICE servers with a TURN relay for networks that block peer-to-peer connections.
+- For notifications when the app is closed, generate VAPID keys with `cd backend && npm exec -- web-push generate-vapid-keys --json`. Set `PUSH_PUBLIC_KEY`, `PUSH_PRIVATE_KEY`, and `PUSH_SUBJECT` (a `mailto:` contact) on Render. Guests opt in from the bell button. With no VAPID configuration, notification delivery requires the room tab to stay open. On supported iPhones and iPads, add the app to the Home Screen first.
+- Voice notes live in PostgreSQL and follow room history deletion. The original file attachment storage still uses the backend filesystem. Use persistent storage if attachments must survive a server restart.

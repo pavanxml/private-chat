@@ -5,6 +5,14 @@ const logger = require('../utils/logger');
 
 // roomId -> Map<socketId, { displayName, typing }>  (in-memory mirror for fast typing broadcasts)
 const roomPresence = new Map();
+const attachCalls = require('./calls');
+const { guestSessionId } = require('../middleware/auth');
+const { notifyRoom } = require('../controllers/pushController');
+
+function broadcastPresence(io, roomChannel, roomId) {
+  const members = Array.from(roomPresence.get(roomId) || [], ([id, user]) => ({ id, name: user.displayName }));
+  io.to(roomChannel).emit('presence:update', { onlineUsers: members.map(({ name }) => name), count: members.length, members });
+}
 
 function getRoomSockets(roomId) {
   if (!roomPresence.has(roomId)) roomPresence.set(roomId, new Map());
@@ -19,10 +27,14 @@ function authenticateSocket(socket, next) {
     const payload = jwt.verify(token, env.JWT_SECRET);
     if (payload.role !== 'guest') return next(new Error('Only room guests may connect via socket.'));
 
+    socket.data.guestToken = token;
     socket.user = {
       roomId: payload.roomId,
       roomCode: payload.roomCode,
       username: payload.username,
+      credentialId: payload.sub,
+      expires: payload.exp,
+      sessionId: guestSessionId(token),
     };
     return next();
   } catch (err) {
@@ -34,12 +46,17 @@ function initSocket(io) {
   io.use(authenticateSocket);
 
   io.on('connection', async (socket) => {
-    const { roomId, roomCode, username } = socket.user;
+    const { roomId, roomCode, username, credentialId, expires, sessionId } = socket.user;
     const roomChannel = `room:${roomId}`;
 
     try {
       // Verify the room still exists and is open before allowing the join.
-      const roomResult = await pool.query('SELECT status FROM chat_rooms WHERE id = $1', [roomId]);
+      const roomResult = await pool.query(
+        `SELECT r.status FROM chat_rooms r JOIN temporary_credentials c ON c.room_id = r.id
+         WHERE r.id = $1 AND c.id = $2 AND c.is_active AND (c.expires_at IS NULL OR c.expires_at > now())`,
+        [roomId, credentialId]
+      );
+      if (!socket.connected) return;
       if (roomResult.rows.length === 0 || roomResult.rows[0].status === 'closed') {
         socket.emit('error_message', { message: 'This chat room is no longer available.' });
         socket.disconnect(true);
@@ -55,6 +72,12 @@ function initSocket(io) {
         [roomId, username, socket.id]
       );
 
+      if (!socket.connected) {
+        getRoomSockets(roomId).delete(socket.id);
+        if (!getRoomSockets(roomId).size) roomPresence.delete(roomId);
+        await pool.query('DELETE FROM active_users WHERE socket_id = $1', [socket.id]);
+        return;
+      }
       // System message announcing the join, persisted to history.
       const systemMsg = await pool.query(
         `INSERT INTO messages (room_id, sender_name, content, message_type)
@@ -64,8 +87,7 @@ function initSocket(io) {
 
       io.to(roomChannel).emit('message:new', systemMsg.rows[0]);
 
-      const onlineUsers = Array.from(getRoomSockets(roomId).values()).map((u) => u.displayName);
-      io.to(roomChannel).emit('presence:update', { onlineUsers, count: onlineUsers.length });
+
 
       logger.info(`Socket connected: ${username} joined room ${roomCode}`, { socketId: socket.id });
     } catch (err) {
@@ -74,6 +96,18 @@ function initSocket(io) {
       socket.disconnect(true);
       return;
     }
+
+    attachCalls(io, socket, roomChannel);
+    const expiresTimer = setTimeout(() => {
+      socket.emit('force_disconnect', { reason: 'Your room session expired. Join again to continue.' });
+      socket.disconnect(true);
+    }, Math.max(0, Math.min(2147483647, expires * 1000 - Date.now())));
+    expiresTimer.unref();
+    socket.once('disconnect', () => clearTimeout(expiresTimer));
+    const ready = () => socket.emit('room:ready', { calls: true, voice: true, attachments: true, iceServers: env.WEBRTC_ICE_SERVERS });
+    socket.on('room:status', ready);
+    broadcastPresence(io, roomChannel, roomId);
+    ready();
 
     // ---- Chat message ----
     socket.on('message:send', async (payload, ack) => {
@@ -93,6 +127,7 @@ function initSocket(io) {
 
         io.to(roomChannel).emit('message:new', result.rows[0]);
         if (ack) ack({ success: true, data: result.rows[0] });
+        void notifyRoom(roomId, sessionId, result.rows[0].id);
       } catch (err) {
         logger.error('Error sending message', err);
         if (ack) ack({ success: false, message: 'Failed to send message.' });
@@ -120,6 +155,8 @@ function initSocket(io) {
         const presence = getRoomSockets(roomId);
         presence.delete(socket.id);
         if (presence.size === 0) roomPresence.delete(roomId);
+        if (socket.user.username) io.to(roomChannel).emit('typing:update', { username, typing: false });
+        broadcastPresence(io, roomChannel, roomId);
 
         await pool.query('DELETE FROM active_users WHERE socket_id = $1', [socket.id]);
 
@@ -131,8 +168,7 @@ function initSocket(io) {
 
         io.to(roomChannel).emit('message:new', systemMsg.rows[0]);
 
-        const onlineUsers = Array.from(getRoomSockets(roomId).values()).map((u) => u.displayName);
-        io.to(roomChannel).emit('presence:update', { onlineUsers, count: onlineUsers.length });
+
 
         logger.info(`Socket disconnected: ${username} left room ${roomCode}`, { socketId: socket.id });
       } catch (err) {

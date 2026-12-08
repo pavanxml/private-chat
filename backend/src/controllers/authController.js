@@ -1,4 +1,5 @@
 const bcrypt = require('bcryptjs');
+const { randomUUID } = require('crypto');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const env = require('../config/env');
@@ -105,7 +106,7 @@ async function roomLogin(req, res, next) {
         role: 'guest',
       },
       env.JWT_SECRET,
-      { expiresIn: env.JWT_EXPIRES_IN }
+      { expiresIn: env.JWT_EXPIRES_IN, jwtid: randomUUID() }
     );
 
     return res.json({

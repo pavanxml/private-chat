@@ -5,10 +5,11 @@ const env = require('./config/env');
 const pool = require('./config/db');
 const logger = require('./utils/logger');
 const initSocket = require('./sockets/socketHandler');
+const ensureMedia = require('../database/ensureMedia');
 
 async function start() {
   // Fail fast if the database is unreachable.
-  await pool.query('SELECT 1');
+  await ensureMedia(pool);
   logger.info('Database connection verified.');
 
   const app = createApp();

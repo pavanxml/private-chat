@@ -30,6 +30,12 @@ export interface ApiErrorShape {
 export function extractErrorMessage(err: unknown): string {
   if (axios.isAxiosError(err)) {
     const axiosErr = err as AxiosError<ApiErrorShape>;
+    if (!axiosErr.response && ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(axiosErr.code ?? '')) {
+      return 'The chat server is taking too long to respond. Try again shortly.';
+    }
+    if (axiosErr.response && axiosErr.response.status >= 500) {
+      return 'The chat server is unavailable right now. Try again shortly.';
+    }
     return axiosErr.response?.data?.message || axiosErr.message || 'Something went wrong.';
   }
   if (err instanceof Error) return err.message;

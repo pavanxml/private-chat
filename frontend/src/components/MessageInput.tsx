@@ -1,171 +1,180 @@
 import { useEffect, useRef, useState, Suspense, lazy } from 'react';
-import type { EmojiClickData } from 'emoji-picker-react';
+import { AudioLines, Mic, Paperclip, Send, Smile, Square, Trash2 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
+const voiceLimit = 90;
+const voiceFormats = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'];
 
-interface MessageInputProps {
-  onSend: (content: string) => void;
-  onFileSelect: (file: File) => void;
+interface Props {
+  onSend: (content: string) => Promise<void>;
+  onFileSelect: (file: File) => Promise<void>;
+  onVoice: (audio: Blob) => Promise<void>;
   onTypingStart: () => void;
   onTypingStop: () => void;
-  disabled?: boolean;
-  uploading?: boolean;
+  onError: (error: unknown) => void;
+  disabled: boolean;
+  voiceEnabled: boolean;
 }
 
-export default function MessageInput({
-  onSend,
-  onFileSelect,
-  onTypingStart,
-  onTypingStop,
-  disabled,
-  uploading,
-}: MessageInputProps) {
+type Recording = { recorder: MediaRecorder; stream: MediaStream; timer: number; discard: boolean };
+
+export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingStart, onTypingStop, onError, disabled, voiceEnabled }: Props) {
   const [value, setValue] = useState('');
+  const [pending, setPending] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
-  const typingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pickerRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [seconds, setSeconds] = useState<number | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [audio, setAudio] = useState<Blob>();
+  const [preview, setPreview] = useState('');
   const { isDark } = useTheme();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const recording = useRef<Recording>();
+  const mounted = useRef(false);
+  const typing = useRef<number>();
 
   useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
-        setShowEmoji(false);
-      }
-    }
-    if (showEmoji) document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      window.clearTimeout(typing.current);
+      const active = recording.current;
+      if (!active) return;
+      active.discard = true;
+      window.clearInterval(active.timer);
+      if (active.recorder.state !== 'inactive') active.recorder.stop();
+      active.stream.getTracks().forEach((track) => track.stop());
+      recording.current = undefined;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!audio) { setPreview(''); return; }
+    const url = URL.createObjectURL(audio);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [audio]);
+
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      if (!pickerRef.current?.contains(event.target as Node)) setShowEmoji(false);
+    };
+    if (showEmoji) document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
   }, [showEmoji]);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setValue(e.target.value);
-    onTypingStart();
-    if (typingTimeout.current) clearTimeout(typingTimeout.current);
-    typingTimeout.current = setTimeout(() => onTypingStop(), 1500);
+  const perform = async (task: () => Promise<void>) => {
+    setPending(true);
+    try { await task(); } catch (error) { onError(error); }
+    finally { setPending(false); }
   };
 
-  const handleSend = () => {
-    const trimmed = value.trim();
-    if (!trimmed) return;
-    onSend(trimmed);
-    setValue('');
-    onTypingStop();
-    if (typingTimeout.current) clearTimeout(typingTimeout.current);
+  const send = () => {
+    if (pending || disabled || !value.trim()) return;
+    const draft = value;
+    void perform(async () => {
+      await onSend(draft.trim());
+      setValue((current) => current === draft ? '' : current);
+      onTypingStop();
+    });
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
+  const stop = (discard = false) => {
+    const active = recording.current;
+    if (!active) return;
+    active.discard = discard;
+    if (active.recorder.state !== 'inactive') active.recorder.stop();
+  };
+
+  const record = async () => {
+    setStarting(true);
+    let stream: MediaStream | undefined;
+    try {
+      const format = typeof MediaRecorder !== 'undefined' && voiceFormats.find((type) => MediaRecorder.isTypeSupported(type));
+      if (!format || !navigator.mediaDevices?.getUserMedia) throw new Error('Voice messages are unavailable in this browser.');
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mounted.current) { stream.getTracks().forEach((track) => track.stop()); return; }
+      const recorder = new MediaRecorder(stream, { mimeType: format, audioBitsPerSecond: 48000 });
+      const chunks: Blob[] = [];
+      const started = Date.now();
+      const active = { recorder, stream, timer: 0, discard: false };
+      recorder.ondataavailable = ({ data }) => { if (data.size > 0) chunks.push(data); };
+      recorder.onstop = () => {
+        clearInterval(active.timer);
+        active.stream.getTracks().forEach((track) => track.stop());
+        if (recording.current === active) recording.current = undefined;
+        if (!mounted.current) return;
+        setSeconds(null);
+        const note = new Blob(chunks, { type: recorder.mimeType.split(';')[0] });
+        if (!active.discard && note.size) setAudio(note);
+      };
+      recorder.onerror = () => {
+        active.discard = true;
+        onError(new Error('The recording stopped unexpectedly.'));
+      };
+      recorder.start();
+      active.timer = window.setInterval(() => {
+        const elapsed = Math.floor((Date.now() - started) / 1000);
+        setSeconds(elapsed);
+        if (elapsed >= voiceLimit) stop();
+      }, 250);
+      recording.current = active;
+      setSeconds(0);
+    } catch (error) {
+      stream?.getTracks().forEach((track) => track.stop());
+      onError(error instanceof DOMException && error.name === 'NotAllowedError'
+        ? new Error('Allow microphone access to record a voice message.') : error);
+    } finally {
+      if (mounted.current) setStarting(false);
     }
   };
 
-  const handleEmojiClick = (emojiData: EmojiClickData) => {
-    setValue((prev) => prev + emojiData.emoji);
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    onFileSelect(file);
-    // reset so same file can be picked again
-    e.target.value = '';
-  };
-
-  const isDisabled = disabled || uploading;
-
   return (
-    <div className="relative flex items-end gap-2 border-t border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900">
-      {/* Emoji picker popup */}
-      {showEmoji && (
-        <div ref={pickerRef} className="absolute bottom-16 left-3 z-20 shadow-xl">
-          <Suspense
-            fallback={
-              <div className="flex h-[380px] w-[320px] items-center justify-center rounded-lg bg-white text-sm text-gray-400 dark:bg-gray-800">
-                Loading…
-              </div>
-            }
-          >
-            <EmojiPicker onEmojiClick={handleEmojiClick} theme={(isDark ? 'dark' : 'light') as never} height={380} width={320} />
-          </Suspense>
+    <div className="composer">
+      <input ref={fileRef} type="file" hidden onChange={(event) => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        if (file) void perform(() => onFileSelect(file));
+      }} accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip,video/mp4,video/webm,audio/*" />
+      {seconds !== null || audio ? (
+        <div className="composer-row voice-composer">
+          <AudioLines size={22} aria-hidden="true" />
+          {seconds !== null ? <span role="status">Recording {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span> :
+            <audio src={preview || undefined} controls aria-label="Recording preview" />}
+          <button className="chat-icon" aria-label="Discard recording" disabled={pending} onClick={() => { stop(true); setAudio(undefined); }}><Trash2 size={19} /></button>
+          {seconds !== null ?
+            <button className="chat-send" aria-label="Stop recording" onClick={() => stop()}><Square size={17} fill="currentColor" /></button> :
+            <button className="chat-send" aria-label="Send voice message" disabled={disabled || pending} onClick={() => {
+              if (audio) void perform(async () => { await onVoice(audio); setAudio(undefined); });
+            }}><Send size={18} /></button>}
+        </div>
+      ) : (
+        <div className="composer-row">
+          <button className="chat-icon" aria-label="Attach a file" disabled={disabled || pending} onClick={() => fileRef.current?.click()}><Paperclip size={19} /></button>
+          <textarea ref={textRef} rows={1} maxLength={4000} value={value} placeholder={disabled ? 'Connecting to the room…' : 'Write a message…'} aria-label="Message"
+            onChange={(event) => {
+              setValue(event.target.value);
+              onTypingStart();
+              clearTimeout(typing.current);
+              typing.current = window.setTimeout(onTypingStop, 1500);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
+            }} />
+          <div className="emoji-control" ref={pickerRef}>
+            <button className="chat-icon" aria-label="Choose an emoji" aria-expanded={showEmoji} onClick={() => setShowEmoji(!showEmoji)}><Smile size={19} /></button>
+            {showEmoji && <div className="emoji-popover"><Suspense fallback={<p>Loading emoji…</p>}><EmojiPicker height={320} width="min(310px, calc(100vw - 30px))"
+              theme={(isDark ? 'dark' : 'light') as never} onEmojiClick={({ emoji }) => {
+                setValue((draft) => (draft + emoji).slice(0, 4000)); setShowEmoji(false); textRef.current?.focus();
+              }} /></Suspense></div>}
+          </div>
+          <button className="chat-icon" aria-label="Record voice message" title={voiceEnabled ? 'Record voice message' : 'Voice messages unavailable'} disabled={!voiceEnabled || disabled || starting || pending} onClick={() => void record()}><Mic size={19} /></button>
+          <button className="chat-send" aria-label="Send message" disabled={disabled || pending || !value.trim()} onClick={send}><Send size={18} /></button>
         </div>
       )}
-
-      {/* Hidden file input */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        className="hidden"
-        accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip,video/mp4,video/webm,audio/*"
-        onChange={handleFileChange}
-        disabled={isDisabled}
-      />
-
-      {/* Emoji button */}
-      <button
-        type="button"
-        onClick={() => setShowEmoji((prev) => !prev)}
-        disabled={isDisabled}
-        aria-label="Insert emoji"
-        className="rounded-lg p-2.5 text-xl leading-none text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-800"
-      >
-        🙂
-      </button>
-
-      {/* Attach file button */}
-      <button
-        type="button"
-        onClick={() => fileInputRef.current?.click()}
-        disabled={isDisabled}
-        aria-label="Attach file or image"
-        title="Attach file or image (max 20 MB)"
-        className="rounded-lg p-2.5 text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-800 transition-colors"
-      >
-        {uploading ? (
-          /* Spinner while uploading */
-          <svg className="h-5 w-5 animate-spin" viewBox="0 0 24 24" fill="none">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-          </svg>
-        ) : (
-          /* Paperclip icon */
-          <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"
-            />
-          </svg>
-        )}
-      </button>
-
-      {/* Text input */}
-      <input
-        type="text"
-        value={value}
-        onChange={handleChange}
-        onKeyDown={handleKeyDown}
-        disabled={isDisabled}
-        placeholder={uploading ? 'Uploading…' : 'Type a message…'}
-        maxLength={4000}
-        className="flex-1 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 outline-none transition
-          focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 disabled:opacity-60
-          dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
-      />
-
-      {/* Send button */}
-      <button
-        type="button"
-        onClick={handleSend}
-        disabled={isDisabled || !value.trim()}
-        aria-label="Send message"
-        className="rounded-xl bg-brand-600 p-2.5 text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-brand-300 dark:disabled:bg-brand-900"
-      >
-        <svg className="h-5 w-5 rotate-90" fill="currentColor" viewBox="0 0 20 20">
-          <path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.428A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.409l-7-14z" />
-        </svg>
-      </button>
+      <small className="composer-help">{pending ? 'Sending…' : 'Enter to send · Shift + Enter for a new line'}</small>
     </div>
   );
 }

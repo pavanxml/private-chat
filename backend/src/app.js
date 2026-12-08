@@ -1,7 +1,6 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
-const path = require('path');
 const rateLimit = require('express-rate-limit');
 const env = require('./config/env');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
@@ -29,9 +28,6 @@ function createApp() {
   );
   app.use(express.json({ limit: '100kb' }));
   app.use(express.urlencoded({ extended: true, limit: '100kb' }));
-
-  // ---- Static file serving (uploaded images/files) ----
-  app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
   // Rate limit login endpoints to slow down credential brute-forcing.
   const loginLimiter = rateLimit({

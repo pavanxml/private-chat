@@ -73,9 +73,10 @@ export async function getRoomMessages(roomId: number, asAdmin: boolean) {
   return Array.isArray(res.data.data) ? (res.data.data as ChatMessage[]) : [];
 }
 
-export async function uploadFile(roomId: number, file: File): Promise<ChatMessage> {
+export async function uploadFile(roomId: number, file: File, socketId?: string): Promise<ChatMessage> {
   const form = new FormData();
   form.append('file', file);
+  if (socketId) form.append('socketId', socketId);
   const res = await client.post<ApiResponse<ChatMessage>>(
     `/guest/rooms/${roomId}/upload`,
     form,

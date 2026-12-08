@@ -1,0 +1,39 @@
+async function ensureMedia(pool) {
+  await pool.query(`
+    BEGIN;
+    ALTER TABLE messages
+      ADD COLUMN IF NOT EXISTS file_url TEXT,
+      ADD COLUMN IF NOT EXISTS file_name TEXT,
+      ADD COLUMN IF NOT EXISTS file_size INTEGER;
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'messages'::regclass AND conname = 'messages_media_type_check'
+      ) THEN
+        ALTER TABLE messages DROP CONSTRAINT IF EXISTS messages_message_type_check;
+        ALTER TABLE messages ADD CONSTRAINT messages_media_type_check
+          CHECK (message_type IN ('text', 'system', 'image', 'file', 'voice'));
+      END IF;
+    END;
+    $$;
+    CREATE TABLE IF NOT EXISTS voice_notes (
+      message_id BIGINT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+      mime_type VARCHAR(32) NOT NULL,
+      audio BYTEA NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY,
+      room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+      credential_id INTEGER NOT NULL REFERENCES temporary_credentials(id) ON DELETE CASCADE,
+      session_id CHAR(64) NOT NULL,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS push_subscriptions_room ON push_subscriptions(room_id);
+    COMMIT;
+  `);
+}
+
+module.exports = ensureMedia;

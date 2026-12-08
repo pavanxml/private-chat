@@ -1,5 +1,8 @@
 const jwt = require('jsonwebtoken');
+const { createHash } = require('crypto');
 const env = require('../config/env');
+
+const guestSessionId = (token) => createHash('sha256').update(token).digest('hex');
 
 function extractToken(req) {
   const header = req.headers.authorization;
@@ -42,6 +45,9 @@ function requireGuest(req, res, next) {
     }
     req.guest = {
       roomId: payload.roomId,
+      credentialId: payload.sub,
+      expires: payload.exp,
+      sessionId: guestSessionId(token),
       roomCode: payload.roomCode,
       username: payload.username,
     };
@@ -51,4 +57,4 @@ function requireGuest(req, res, next) {
   }
 }
 
-module.exports = { requireAdmin, requireGuest, extractToken };
+module.exports = { requireAdmin, requireGuest, extractToken, guestSessionId };

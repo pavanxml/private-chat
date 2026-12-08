@@ -1,115 +1,71 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import type { Socket } from 'socket.io-client';
 import { connectSocket, disconnectSocket } from '@/api/socket';
 import type { ChatMessage } from '@/types';
 
-interface UseChatSocketOptions {
-  token: string | null;
-  onRoomClosed?: (message: string) => void;
-  onForceDisconnect?: (reason: string) => void;
+export type RoomMember = { id: string; name: string };
+type Features = { calls: boolean; voice: boolean; attachments: boolean; iceServers: RTCIceServer[] };
+
+const baseFeatures: Features = { calls: false, voice: false, attachments: false, iceServers: [] };
+
+export function mergeMessages(...groups: ChatMessage[][]) {
+  const byId = new Map(groups.flat().map((message) => [message.id, message]));
+  return [...byId.values()].sort((a, b) => Number(a.id) - Number(b.id));
 }
 
-interface UseChatSocketResult {
-  messages: ChatMessage[];
-  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
-  onlineUsers: string[];
-  onlineCount: number;
-  typingUsers: string[];
-  connected: boolean;
-  socketId: string | null;
-  sendMessage: (content: string) => void;
-  startTyping: () => void;
-  stopTyping: () => void;
+interface Options {
+  token: string;
+  onRoomClosed: (message: string) => void;
 }
 
-export function useChatSocket({ token, onRoomClosed, onForceDisconnect }: UseChatSocketOptions): UseChatSocketResult {
-  const socketRef = useRef<Socket | null>(null);
+export function useChatSocket({ token, onRoomClosed }: Options) {
+  const [socket, setSocket] = useState<Socket | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [onlineUsers, setOnlineUsers] = useState<string[]>([]);
+  const [members, setMembers] = useState<RoomMember[]>([]);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [connected, setConnected] = useState(false);
-  const [socketId, setSocketId] = useState<string | null>(null);
+  const [features, setFeatures] = useState(baseFeatures);
 
   useEffect(() => {
-    if (!token) return undefined;
-
-    const socket = connectSocket(token);
-    socketRef.current = socket;
-
-    socket.on('connect', () => {
-      setConnected(true);
-      setSocketId(socket.id ?? null);
-    });
-    socket.on('disconnect', () => {
+    const connection = connectSocket(token);
+    setSocket(connection);
+    connection.on('connect', () => connection.emit('room:status'));
+    connection.on('disconnect', () => {
       setConnected(false);
-      setSocketId(null);
+      setMembers([]);
+      setTypingUsers([]);
+      setFeatures(baseFeatures);
     });
-
-    socket.on('message:new', (msg: ChatMessage) => {
-      setMessages((prev) => [...prev, msg]);
+    connection.on('connect_error', (error: Error) => {
+      if (!connection.active) onRoomClosed(error.message);
     });
-
-    socket.on('presence:update', (payload: { onlineUsers: string[]; count: number }) => {
-      setOnlineUsers(payload.onlineUsers);
+    connection.on('presence:update', (payload: { members?: RoomMember[]; onlineUsers: string[] }) => {
+      setMembers(payload.members ?? payload.onlineUsers.map((name) => ({ id: '', name })));
+      setConnected(true);
     });
-
-    socket.on('typing:update', (payload: { username: string; typing: boolean }) => {
-      setTypingUsers((prev) => {
-        if (payload.typing) {
-          return prev.includes(payload.username) ? prev : [...prev, payload.username];
-        }
-        return prev.filter((u) => u !== payload.username);
-      });
+    connection.on('room:ready', (data: Features) => setFeatures((current) => current.calls ? current : data));
+    connection.on('message:new', (message: ChatMessage) => setMessages((current) => mergeMessages(current, [message])));
+    connection.on('history:cleared', () => setMessages([]));
+    connection.on('typing:update', ({ username, typing }: { username: string; typing: boolean }) => {
+      setTypingUsers((current) => typing ? [...new Set([...current, username])] : current.filter((name) => name !== username));
     });
-
-    socket.on('room:closed', (payload: { message: string }) => {
-      onRoomClosed?.(payload.message);
-    });
-
-    socket.on('force_disconnect', (payload: { reason: string }) => {
-      onForceDisconnect?.(payload.reason);
-    });
-
-    socket.on('error_message', (payload: { message: string }) => {
-      // eslint-disable-next-line no-console
-      console.error('Socket error:', payload.message);
-    });
-
+    connection.on('error_message', ({ message }: { message: string }) => onRoomClosed(message));
+    connection.on('room:closed', ({ message }: { message: string }) => onRoomClosed(message));
+    connection.on('force_disconnect', ({ reason }: { reason: string }) => onRoomClosed(reason));
     return () => {
+      connection.removeAllListeners();
       disconnectSocket();
-      socketRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [onRoomClosed, token]);
 
-  const sendMessage = useCallback((content: string) => {
-    if (!socketRef.current || !content.trim()) return;
-    socketRef.current.emit('message:send', { content }, (ack: { success: boolean; message?: string }) => {
-      if (!ack?.success) {
-        // eslint-disable-next-line no-console
-        console.error('Failed to send message:', ack?.message);
-      }
-    });
-  }, []);
+  const sendMessage = useCallback(async (content: string) => {
+    if (!socket?.connected) throw new Error('Reconnect to the room to send messages.');
+    const ack = await socket.timeout(10000).emitWithAck('message:send', { content });
+    if (!ack?.success) throw new Error(ack?.message || 'Could not send the message.');
+    if (ack.data) setMessages((current) => mergeMessages(current, [ack.data]));
+  }, [socket]);
+  const startTyping = useCallback(() => { socket?.volatile.emit('typing:start'); }, [socket]);
+  const stopTyping = useCallback(() => { socket?.volatile.emit('typing:stop'); }, [socket]);
 
-  const startTyping = useCallback(() => {
-    socketRef.current?.emit('typing:start');
-  }, []);
-
-  const stopTyping = useCallback(() => {
-    socketRef.current?.emit('typing:stop');
-  }, []);
-
-  return {
-    messages,
-    setMessages,
-    onlineUsers,
-    onlineCount: onlineUsers.length,
-    typingUsers,
-    connected,
-    socketId,
-    sendMessage,
-    startTyping,
-    stopTyping,
-  };
+  return { messages, setMessages, members, typingUsers, connected, features, socket, sendMessage, startTyping, stopTyping };
 }

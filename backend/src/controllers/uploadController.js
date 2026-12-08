@@ -1,4 +1,6 @@
-const path = require('path');
+const { unlink } = require('node:fs/promises');
+const { notifyRoom } = require('./pushController');
+const { extractToken } = require('../middleware/auth');
 const pool = require('../config/db');
 const { AppError } = require('../middleware/errorHandler');
 
@@ -8,6 +10,7 @@ const { AppError } = require('../middleware/errorHandler');
  * Guests may only upload to their own room.
  */
 async function uploadFile(req, res, next) {
+  let saved = false;
   try {
     const { id } = req.params;
 
@@ -24,9 +27,12 @@ async function uploadFile(req, res, next) {
     const messageType = isImage ? 'image' : 'file';
     const fileUrl = `/uploads/${filename}`;
 
+    const io = req.app.get('io');
+    const socket = io?.sockets.sockets.get(req.body.socketId);
+    const socketId = socket?.data.guestToken === extractToken(req) ? socket.id : null;
     const result = await pool.query(
-      `INSERT INTO messages (room_id, sender_name, content, message_type, file_url, file_name, file_size)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO messages (room_id, sender_name, content, message_type, file_url, file_name, file_size, socket_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING id, sender_name, socket_id, content, message_type, file_url, file_name, file_size, created_at`,
       [
         req.guest.roomId,
@@ -36,19 +42,22 @@ async function uploadFile(req, res, next) {
         fileUrl,
         originalname,
         size,
+        socketId,
       ]
     );
 
     const message = result.rows[0];
 
     // Broadcast via Socket.IO to the room
-    const io = req.app.get('io');
+    saved = true;
     if (io) {
       io.to(`room:${req.guest.roomId}`).emit('message:new', message);
     }
 
+    void notifyRoom(req.guest.roomId, req.guest.sessionId, message.id);
     return res.status(201).json({ success: true, data: message });
   } catch (err) {
+    if (!saved && req.file) await unlink(req.file.path).catch(() => {});
     return next(err);
   }
 }

@@ -35,7 +35,7 @@ export interface ChatMessage {
   sender_name: string;
   socket_id?: string | null;
   content: string;
-  message_type: 'text' | 'system' | 'image' | 'file';
+  message_type: 'text' | 'system' | 'image' | 'file' | 'voice';
   file_url?: string | null;
   file_name?: string | null;
   file_size?: number | null;

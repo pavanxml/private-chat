@@ -1,178 +1,185 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowDown, AudioLines, Bell, BellOff, ChevronRight, Hash, LockKeyhole, LogOut, MessageCircle, Phone, Search, Users, Video, X } from 'lucide-react';
 import ThemeToggle from '@/components/ThemeToggle';
 import MessageBubble from '@/components/MessageBubble';
-import TypingIndicator from '@/components/TypingIndicator';
 import MessageInput from '@/components/MessageInput';
-import OnlineUsersList from '@/components/OnlineUsersList';
-import Button from '@/components/Button';
+import CallPanel from '@/components/CallPanel';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/Toast';
-import { useChatSocket } from '@/hooks/useChatSocket';
+import { mergeMessages, useChatSocket } from '@/hooks/useChatSocket';
+import { useRoomCall, type CallMode } from '@/hooks/useRoomCall';
 import { getRoomMessages, uploadFile } from '@/api/rooms';
-import { extractErrorMessage } from '@/api/client';
+import { useRoomNotifications } from '@/hooks/useRoomNotifications';
+import client, { extractErrorMessage } from '@/api/client';
+import type { ChatMessage } from '@/types';
+
+const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+const sameDay = (first: ChatMessage, second?: ChatMessage) =>
+  second && new Date(first.created_at).toDateString() === new Date(second.created_at).toDateString();
+
+type Guest = Extract<ReturnType<typeof useAuth>['session'], { role: 'guest' }>;
 
 export default function ChatRoomPage() {
   const { roomCode } = useParams<{ roomCode: string }>();
-  const { session, logout } = useAuth();
+  const { session } = useAuth();
+  if (session?.role !== 'guest' || session.roomCode !== roomCode?.toUpperCase()) {
+    return <main className="chat-empty"><p>Your room session has ended.</p><Link to="/" className="join-submit">Join a room</Link></main>;
+  }
+  return <Room key={session.token} session={session} />;
+}
+
+function Room({ session }: { session: Guest }) {
+  const { logout } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
-  const [showUsersPanel, setShowUsersPanel] = useState(false);
+  const [panel, setPanel] = useState(false);
+  const [search, setSearch] = useState(false);
+  const [query, setQuery] = useState('');
   const [historyLoaded, setHistoryLoaded] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [nearEnd, setNearEnd] = useState(true);
+  const nearEndRef = useRef(true);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const guestSession = session?.role === 'guest' ? session : null;
-
-  const handleRoomClosed = useCallback(
-    (message: string) => {
-      showToast(message, 'error');
-      logout();
-      navigate('/');
-    },
-    [showToast, logout, navigate]
-  );
-
-  const handleForceDisconnect = useCallback(
-    (reason: string) => {
-      showToast(reason, 'error');
-      logout();
-      navigate('/');
-    },
-    [showToast, logout, navigate]
-  );
-
-  const { messages, setMessages, onlineUsers, typingUsers, connected, socketId, sendMessage, startTyping, stopTyping } =
-    useChatSocket({
-      token: guestSession?.token ?? null,
-      onRoomClosed: handleRoomClosed,
-      onForceDisconnect: handleForceDisconnect,
-    });
+  const leave = useCallback(() => { logout(); navigate('/'); }, [logout, navigate]);
+  const error = useCallback((reason: unknown) => showToast(extractErrorMessage(reason), 'error'), [showToast]);
+  const removed = useCallback((message: string) => { showToast(message, 'error'); leave(); }, [leave, showToast]);
+  const chat = useChatSocket({ token: session.token, onRoomClosed: removed });
+  const { messages, setMessages, connected, members, socket, features } = chat;
+  const calls = useRoomCall(socket, features.iceServers, error);
+  const alerts = useRoomNotifications(socket, session.roomId, session.roomCode, session.username);
+  const leaveWithCleanup = () => { void alerts.disable().catch(() => {}); leave(); };
+  const others = members.filter((member) => member.id !== socket?.id);
+  const canCall = features.calls && connected && !calls.call && others.some(({ id }) => Boolean(id));
 
   useEffect(() => {
-    if (!guestSession) return;
-    (async () => {
-      try {
-        const history = await getRoomMessages(guestSession.roomId, false);
-        setMessages((prev) => [...(Array.isArray(history) ? history : []), ...prev]);
-      } catch (err) {
-        showToast(extractErrorMessage(err), 'error');
-      } finally {
-        setHistoryLoaded(true);
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [guestSession?.roomId]);
+    let cancelled = false;
+    setHistoryError(false);
+    void getRoomMessages(session.roomId, false).then((history) => {
+      if (!cancelled) setMessages((current) => mergeMessages(history, current));
+    }).catch(() => {
+      if (!cancelled) setHistoryError(true);
+    }).finally(() => { if (!cancelled) setHistoryLoaded(true); });
+    return () => { cancelled = true; };
+  }, [connected, reload, session.roomId, setMessages]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages, typingUsers]);
+    const list = scrollRef.current;
+    if (list && nearEndRef.current && !query) list.scrollTop = list.scrollHeight;
+  }, [messages, query, chat.typingUsers]);
 
-  if (!guestSession || guestSession.roomCode !== roomCode?.toUpperCase()) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-950">
-        <p className="text-gray-500 dark:text-gray-400">Redirecting...</p>
-      </div>
-    );
-  }
-
-  const handleLeave = () => {
-    logout();
-    navigate('/');
+  const startCall = (mode: CallMode) => {
+    const eligible = others.filter(({ id }) => Boolean(id));
+    if (eligible.length === 1) void calls.start(eligible[0], mode);
+    else setPanel(true);
+  };
+  const visible = query.trim() ? messages.filter((message) => message.message_type !== 'system' &&
+    [message.content, message.sender_name, message.file_name].some((value) => value?.toLowerCase().includes(query.trim().toLowerCase()))) : messages;
+  const typingUsers = chat.typingUsers;
+  const file = async (selection: File) => {
+    const message = await uploadFile(session.roomId, selection, socket?.id);
+    setMessages((current) => mergeMessages(current, [message]));
+  };
+  const voice = async (audio: Blob) => {
+    if (!socket?.connected || !socket.id) throw new Error('Reconnect before sending your recording.');
+    const form = new FormData();
+    form.set('socketId', socket.id);
+    form.set('audio', audio, 'voice-message');
+    const response = await client.post<{ data: ChatMessage }>(`/guest/rooms/${session.roomId}/voice`, form);
+    setMessages((current) => mergeMessages(current, [response.data.data]));
   };
 
-  const handleFileSelect = useCallback(
-    async (file: File) => {
-      if (!guestSession) return;
-      setUploading(true);
-      try {
-        // The backend broadcasts message:new via socket, but also returns it
-        // directly — we skip adding it here because the socket event will
-        // deliver it to all clients including the sender.
-        await uploadFile(guestSession.roomId, file);
-      } catch (err) {
-        showToast(`Upload failed: ${extractErrorMessage(err)}`, 'error');
-      } finally {
-        setUploading(false);
-      }
-    },
-    [guestSession, showToast]
-  );
-
   return (
-    <div className="flex h-screen flex-col bg-slate-50 dark:bg-gray-950">
-      <header className="flex items-center justify-between border-b border-gray-200/80 bg-white/95 px-4 py-3 shadow-sm backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
-        <div className="min-w-0">
-          <h1 className="truncate font-semibold text-gray-900 dark:text-gray-100">{guestSession.roomName}</h1>
-          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-gray-400 dark:text-gray-500">
-            <span className={`h-1.5 w-1.5 rounded-full ${connected ? 'bg-emerald-500' : 'bg-gray-300'}`} />
-            {connected ? 'Connected' : 'Connecting...'} · {guestSession.roomCode}
+    <div className="room-page">
+      <aside className="room-nav">
+        <div className="brand"><span className="brand-mark"><MessageCircle size={22} /></span><strong>Private Chat</strong></div>
+        <div className="room-nav-body">
+          <span className="sidebar-label">Your room</span>
+          <div className="room-nav-active"><span className="room-hash"><Hash size={20} /></span><strong>{session.roomName}</strong><ChevronRight size={17} /></div>
+          <div className="room-nav-code"><LockKeyhole size={14} /> {session.roomCode}</div>
+        </div>
+        <div className="room-nav-user">
+          <div className="avatar">{session.username.slice(0, 2)}</div>
+          <div><strong>{session.username}</strong><small>Guest</small></div>
+          <button className="chat-icon" onClick={leaveWithCleanup} aria-label="Leave room" title="Leave room"><LogOut size={19} /></button>
+        </div>
+      </aside>
+      <main className="room-main">
+        <header className="room-header">
+          <div className="room-title"><span className="room-hash"><Hash size={22} /></span><div><h1>{session.roomName}</h1>
+            <p><span className={connected ? 'online-dot' : 'online-dot offline'} />{connected ? `${members.length} online` : 'Connecting…'}</p></div></div>
+          <div className="room-tools">
+            <button className="chat-icon" aria-label="Search messages" title="Search messages" aria-expanded={search} onClick={() => {
+              setSearch(!search); setQuery('');
+            }}><Search size={19} /></button>
+            <button className="chat-icon" disabled={!canCall} aria-label="Start audio call" title="Start audio call" onClick={() => startCall('audio')}><Phone size={19} /></button>
+            <button className="chat-icon" disabled={!canCall} aria-label="Start video call" title="Start video call" onClick={() => startCall('video')}><Video size={21} /></button>
+            <button className="chat-icon people-toggle" aria-label="Participants" title="Participants" aria-expanded={panel} onClick={() => setPanel(!panel)}><Users size={19} /></button>
+            {alerts.supported && <button className="chat-icon notifications-button" aria-label={alerts.mode ? 'Turn room notifications off' : 'Turn room notifications on'}
+              title={alerts.mode === 'open' ? 'Alerts on while this tab is open' : 'Room notifications'} aria-pressed={Boolean(alerts.mode)}
+              disabled={alerts.working} onClick={() => void alerts.toggle().catch(error)}>
+              {alerts.mode ? <Bell size={18} /> : <BellOff size={18} />}
+            </button>}
+            <ThemeToggle />
+            <button className="chat-icon mobile-leave" aria-label="Leave room" onClick={leaveWithCleanup}><LogOut size={19} /></button>
           </div>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setShowUsersPanel((prev) => !prev)}
-            className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 lg:hidden"
-            aria-label="Toggle online users"
-          >
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-4a4 4 0 10-4-4 4 4 0 004 4zm6 0a4 4 0 10-4-4"
-              />
-            </svg>
-          </button>
-          <ThemeToggle />
-          <Button variant="secondary" size="sm" onClick={handleLeave}>
-            Leave
-          </Button>
-        </div>
-      </header>
-
-      <div className="flex flex-1 overflow-hidden">
-        <div className="flex flex-1 flex-col overflow-hidden">
-          <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto bg-[radial-gradient(circle_at_top,_rgba(99,102,241,0.06),_transparent_42%)] px-4 py-6 sm:px-8">
-            {!historyLoaded && <p className="text-center text-sm text-gray-400">Loading messages...</p>}
-            {historyLoaded && messages.length === 0 && (
-              <p className="mt-10 text-center text-sm text-gray-400">
-                No messages yet. Say hello to get the conversation started!
-              </p>
-            )}
-            {messages.map((msg) => {
-              const isOwn = msg.socket_id
-                ? msg.socket_id === socketId
-                : msg.sender_name === guestSession.username;
-              return <MessageBubble key={msg.id} message={msg} isOwn={isOwn} />;
+        </header>
+        {search && (
+          <div className="room-search"><Search size={17} /><input value={query} autoFocus onChange={(event) => setQuery(event.target.value)} placeholder="Find a message or person" aria-label="Find messages" />
+            <button className="chat-icon" aria-label="Close search" onClick={() => { setSearch(false); setQuery(''); }}><X size={17} /></button></div>
+        )}
+        <CallPanel controller={calls} />
+        <div className="thread-shell">
+          <div ref={scrollRef} className="chat-thread" onScroll={(event) => {
+            const element = event.currentTarget;
+            const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 100;
+            nearEndRef.current = atBottom;
+            setNearEnd(atBottom);
+          }} role="log" aria-label="Room messages">
+            {historyError && <div className="thread-notice" role="status">Message history couldn’t load. <button onClick={() => setReload(reload + 1)}>Retry</button></div>}
+            {!historyLoaded && <div className="thread-notice">Loading messages…</div>}
+            {historyLoaded && !visible.some((message) => message.message_type !== 'system') && <div className="chat-empty">
+              <span className="room-hash">{query ? <Search size={24} /> : <MessageCircle size={25} />}</span>
+              <h2>{query ? 'No matching messages' : 'Start the conversation'}</h2>
+              <p>{query ? 'Try another name or phrase.' : 'Send a message or a voice note to say hello.'}</p>
+            </div>}
+            {visible.map((message, index) => {
+              const previous = visible[index - 1];
+              const grouped = Boolean(sameDay(message, previous) && previous.sender_name === message.sender_name &&
+                previous.socket_id === message.socket_id && previous.message_type !== 'system' &&
+                Date.parse(message.created_at) - Date.parse(previous.created_at) < 120000);
+              const own = message.socket_id ? message.socket_id === socket?.id : message.sender_name === session.username;
+              return <Fragment key={message.id}>
+                {!sameDay(message, previous) && <div className="thread-date">{day.format(new Date(message.created_at))}</div>}
+                <MessageBubble message={message} own={own} grouped={grouped} roomId={session.roomId} privateAttachments={features.attachments} />
+              </Fragment>;
             })}
           </div>
-          <div className="px-4">
-            <TypingIndicator typingUsers={typingUsers.filter((u) => u !== guestSession.username)} />
-          </div>
-          <MessageInput
-            onSend={sendMessage}
-            onFileSelect={handleFileSelect}
-            onTypingStart={startTyping}
-            onTypingStop={stopTyping}
-            disabled={!connected}
-            uploading={uploading}
-          />
+          {!nearEnd && !search && <button className="chat-icon jump-button" aria-label="Scroll to latest messages" onClick={() => {
+            scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+          }}><ArrowDown size={17} /></button>}
         </div>
-
-        <aside className="hidden w-60 shrink-0 border-l border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900 lg:block">
-          <OnlineUsersList users={onlineUsers} currentUsername={guestSession.username} />
-        </aside>
-
-        {showUsersPanel && (
-          <div className="fixed inset-0 z-40 lg:hidden">
-            <div className="absolute inset-0 bg-black/40" onClick={() => setShowUsersPanel(false)} />
-            <aside className="absolute right-0 top-0 h-full w-64 bg-white p-4 shadow-xl dark:bg-gray-900">
-              <OnlineUsersList users={onlineUsers} currentUsername={guestSession.username} />
-            </aside>
-          </div>
-        )}
-      </div>
+        <div className="room-typing" aria-live="polite">{typingUsers.length > 0 && <><AudioLines size={15} />{typingUsers.join(', ')} {typingUsers.length === 1 ? 'is' : 'are'} typing…</>}</div>
+        <MessageInput onSend={chat.sendMessage} onFileSelect={file} onVoice={voice} voiceEnabled={features.voice}
+          onTypingStart={chat.startTyping} onTypingStop={chat.stopTyping} onError={error} disabled={!connected} />
+      </main>
+      {panel && <button className="room-scrim" type="button" aria-label="Close participants" onClick={() => setPanel(false)} />}
+      <aside className="room-people" data-open={panel} aria-label="Room participants">
+        <header><div><Users size={18} /><h2>Participants</h2></div><span className="people-count">{members.length}</span><button className="chat-icon people-close" onClick={() => setPanel(false)} aria-label="Close participants"><X size={19} /></button></header>
+        <div className="participant-list">{members.map((member, index) => {
+          const self = member.id ? member.id === socket?.id : member.name === session.username;
+          return <div className="participant" key={member.id || index}>
+            <div className="avatar">{member.name.slice(0, 2)}</div>
+            <div className="participant-label"><strong>{member.name}{self ? ' (you)' : ''}</strong><small><span className="online-dot" /> Online</small></div>
+            {!self && features.calls && <div className="participant-actions">
+              <button className="chat-icon" aria-label={`Audio call ${member.name}`} disabled={Boolean(calls.call)} onClick={() => { setPanel(false); void calls.start(member, 'audio'); }}><Phone size={15} /></button>
+              <button className="chat-icon" aria-label={`Video call ${member.name}`} disabled={Boolean(calls.call)} onClick={() => { setPanel(false); void calls.start(member, 'video'); }}><Video size={17} /></button>
+            </div>}
+          </div>;
+        })}</div>
+      </aside>
     </div>
   );
 }

@@ -20,5 +20,9 @@ module.exports = {
 
   CORS_ORIGIN: process.env.CORS_ORIGIN || 'http://localhost:5173',
 
+  PUSH_PUBLIC_KEY: process.env.PUSH_PUBLIC_KEY,
+  PUSH_PRIVATE_KEY: process.env.PUSH_PRIVATE_KEY,
+  PUSH_SUBJECT: process.env.PUSH_SUBJECT,
+  WEBRTC_ICE_SERVERS: JSON.parse(process.env.WEBRTC_ICE_SERVERS || '[]'),
   BCRYPT_SALT_ROUNDS: parseInt(process.env.BCRYPT_SALT_ROUNDS || '12', 10),
 };

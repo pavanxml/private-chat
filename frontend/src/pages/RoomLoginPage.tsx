@@ -1,110 +1,88 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
-import Card from '@/components/Card';
-import Input from '@/components/Input';
-import Button from '@/components/Button';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowDownRight, ArrowRight, AudioLines, Check, Eye, EyeOff, Hash, LockKeyhole, MessageCircle, Phone, Play, ShieldCheck, Video } from 'lucide-react';
 import ThemeToggle from '@/components/ThemeToggle';
 import { roomLogin } from '@/api/auth';
 import { extractErrorMessage } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
-import { useToast } from '@/components/Toast';
+
+const waveform = [8, 12, 21, 13, 24, 18, 9, 17, 24, 15, 23, 11, 18, 8, 13, 21, 10, 16, 7, 12, 20, 12, 8];
 
 export default function RoomLoginPage() {
-  const { roomCode: roomCodeParam } = useParams<{ roomCode?: string }>();
-  const [roomCode, setRoomCode] = useState(roomCodeParam?.toUpperCase() || '');
-  const [username, setUsername] = useState('');
+  const { roomCode: invite } = useParams<{ roomCode?: string }>();
+  const [code, setCode] = useState(invite?.toUpperCase() || '');
+  const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const { loginGuest } = useAuth();
-  const { showToast } = useToast();
+  const [error, setError] = useState('');
+  const { session, loginGuest } = useAuth();
   const navigate = useNavigate();
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    if (!roomCode.trim() || !username.trim() || !password.trim()) {
-      setError('Please fill in all fields.');
-      return;
-    }
-
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError('');
+    if (loading) return;
+    if (!code.trim() || !name.trim() || !password) { setError('Enter your room code, username, and password.'); return; }
     setLoading(true);
     try {
-      const result = await roomLogin(roomCode.trim().toUpperCase(), username.trim(), password);
-      loginGuest({
-        token: result.token,
-        username: result.username,
-        roomId: result.room.id,
-        roomCode: result.room.roomCode,
-        roomName: result.room.name,
-      });
-      showToast(`Welcome, ${result.username}!`, 'success');
+      const result = await roomLogin(code.trim().toUpperCase(), name.trim(), password);
+      loginGuest({ token: result.token, username: result.username, roomId: result.room.id,
+        roomCode: result.room.roomCode, roomName: result.room.name });
       navigate(`/chat/${result.room.roomCode}/room`);
-    } catch (err) {
-      setError(extractErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  };
+    } catch (failure) {
+      setError(extractErrorMessage(failure));
+    } finally { setLoading(false); }
+  }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 px-4 dark:bg-gray-950">
-      <div className="absolute right-4 top-4">
-        <ThemeToggle />
-      </div>
-
-      <div className="mb-8 flex flex-col items-center gap-2">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-600 text-white shadow-lg">
-          <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
-            />
-          </svg>
+    <div className="join-page">
+      <section className="join-story">
+        <div className="brand"><span className="brand-mark"><MessageCircle size={22} /></span><strong>Private Chat</strong></div>
+        <div className="story-body">
+          <div className="story-copy">
+            <p className="story-label"><span /> INVITE-ONLY MESSAGING</p>
+            <h1>A room for<br />your <em>people.</em></h1>
+            <p className="story-summary">Send a quick message, leave a voice note, or hop on a call in one private space.</p>
+          </div>
+          <div className="story-card" aria-label="Example chat conversation">
+            <div className="story-card-header">
+              <div className="room-hash"><Hash size={20} /></div>
+              <div><strong>The catch-up</strong><small><i /> Online now</small></div>
+              <div className="story-call-icons"><Phone size={16} /><Video size={18} /></div>
+            </div>
+            <div className="story-messages">
+              <div className="story-in"><span className="story-avatar">S</span><div><small>Sam</small><p>Hey! Got a minute to catch up?</p></div></div>
+              <div className="story-out"><p>Yep, I’m here <span>✦</span></p><small>Now <Check size={13} /></small></div>
+              <div className="story-voice"><span><Play size={14} fill="currentColor" /></span><div aria-hidden="true">{waveform.map((height, i) => <i style={{ height }} key={i} />)}</div><small>0:14</small></div>
+            </div>
+          </div>
         </div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Private Chat</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400">Enter your invite details to join a room</p>
-      </div>
-
-      <Card className="w-full max-w-sm p-6">
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <Input
-            label="Room Code"
-            placeholder="e.g. ABCD123"
-            value={roomCode}
-            onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-            autoCapitalize="characters"
-            maxLength={16}
-          />
-          <Input
-            label="Username"
-            placeholder="e.g. guest123"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-          />
-          <Input
-            label="Password"
-            type="password"
-            placeholder="••••••••"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          {error && <p className="text-sm text-red-500">{error}</p>}
-          <Button type="submit" isLoading={loading} className="mt-2 w-full">
-            Join Chat Room
-          </Button>
-        </form>
-      </Card>
-
-      <Link
-        to="/admin/login"
-        className="mt-8 text-sm text-gray-400 transition hover:text-gray-600 dark:hover:text-gray-300"
-      >
-        Admin login →
-      </Link>
+        <footer className="story-footer"><span><MessageCircle size={16} /> Live messages</span><span><AudioLines size={16} /> Voice notes</span><span><Video size={17} /> Audio &amp; video calls</span></footer>
+      </section>
+      <main className="join-form-panel">
+        <div className="join-top"><Link to="/admin/login"><ShieldCheck size={17} /> Admin access</Link><ThemeToggle /></div>
+        <div className="join-form-wrap">
+          <div className="join-form-icon"><LockKeyhole size={24} /></div>
+          <h2>Join a room</h2>
+          <p className="join-intro">Enter the room code and credentials from your invite.</p>
+          <form onSubmit={submit} className="join-form">
+            <label>Room code<input required value={code} onChange={(event) => setCode(event.target.value.toUpperCase())}
+              autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={16} placeholder="e.g. ABCD123" /></label>
+            <label>Username<input required value={name} onChange={(event) => setName(event.target.value)}
+              autoComplete="username" placeholder="Enter your username" maxLength={64} /></label>
+            <label>Password<span className="password-field"><input required aria-label="Password" value={password} onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password" type={showPassword ? 'text' : 'password'} placeholder="Enter your password" />
+              <button className="chat-icon" type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(!showPassword)}>
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button></span></label>
+            {error && <p className="join-error" role="alert">{error}</p>}
+            <button className="join-submit" type="submit" disabled={loading}>{loading ? 'Joining…' : 'Join room'} <ArrowRight size={18} /></button>
+          </form>
+          {session?.role === 'guest' && <Link className="resume-room" to={`/chat/${session.roomCode}/room`}>Return to {session.roomName} <ArrowDownRight size={15} /></Link>}
+          <p className="invite-hint"><LockKeyhole size={15} /> Ask your room admin if you need an invite.</p>
+        </div>
+      </main>
     </div>
   );
 }
