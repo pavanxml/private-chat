@@ -8,6 +8,7 @@ const roomPresence = new Map();
 const attachCalls = require('./calls');
 const { guestSessionId } = require('../middleware/auth');
 const { notifyRoom } = require('../controllers/pushController');
+const { normalizeDisplayName, displayNameError } = require('../utils/displayName');
 
 function broadcastPresence(io, roomChannel, roomId) {
   const members = Array.from(roomPresence.get(roomId) || [], ([id, user]) => ({ id, name: user.displayName }));
@@ -32,6 +33,7 @@ function authenticateSocket(socket, next) {
       roomId: payload.roomId,
       roomCode: payload.roomCode,
       username: payload.username,
+      displayName: payload.displayName ?? payload.username,
       credentialId: payload.sub,
       expires: payload.exp,
       sessionId: guestSessionId(token),
@@ -43,6 +45,7 @@ function authenticateSocket(socket, next) {
 }
 
 function initSocket(io) {
+  const renamingSessions = new Set();
   io.use(authenticateSocket);
 
   io.on('connection', async (socket) => {
@@ -52,9 +55,11 @@ function initSocket(io) {
     try {
       // Verify the room still exists and is open before allowing the join.
       const roomResult = await pool.query(
-        `SELECT r.status FROM chat_rooms r JOIN temporary_credentials c ON c.room_id = r.id
+        `SELECT r.status, profile.display_name FROM chat_rooms r
+         JOIN temporary_credentials c ON c.room_id = r.id
+         LEFT JOIN room_guest_profiles profile ON profile.session_id = $3 AND profile.room_id = r.id
          WHERE r.id = $1 AND c.id = $2 AND c.is_active AND (c.expires_at IS NULL OR c.expires_at > now())`,
-        [roomId, credentialId]
+        [roomId, credentialId, sessionId]
       );
       if (!socket.connected) return;
       if (roomResult.rows.length === 0 || roomResult.rows[0].status === 'closed') {
@@ -63,13 +68,14 @@ function initSocket(io) {
         return;
       }
 
+      socket.user.displayName = roomResult.rows[0].display_name ?? socket.user.displayName;
       socket.join(roomChannel);
-      getRoomSockets(roomId).set(socket.id, { displayName: username, typing: false });
+      getRoomSockets(roomId).set(socket.id, { displayName: socket.user.displayName, typing: false });
 
       await pool.query(
         `INSERT INTO active_users (room_id, display_name, socket_id) VALUES ($1, $2, $3)
          ON CONFLICT (socket_id) DO NOTHING`,
-        [roomId, username, socket.id]
+        [roomId, socket.user.displayName, socket.id]
       );
 
       if (!socket.connected) {
@@ -82,7 +88,7 @@ function initSocket(io) {
       const systemMsg = await pool.query(
         `INSERT INTO messages (room_id, sender_name, content, message_type)
          VALUES ($1, $2, $3, 'system') RETURNING id, sender_name, content, message_type, created_at`,
-        [roomId, username, `${username} joined the chat.`]
+        [roomId, socket.user.displayName, `${socket.user.displayName} joined the chat.`]
       );
 
       io.to(roomChannel).emit('message:new', systemMsg.rows[0]);
@@ -105,11 +111,62 @@ function initSocket(io) {
     expiresTimer.unref();
     socket.once('disconnect', () => clearTimeout(expiresTimer));
     const ready = () => socket.emit('room:ready', {
-      calls: true, voice: true, attachments: true, messageActions: true, iceServers: env.WEBRTC_ICE_SERVERS,
+      calls: true, voice: true, attachments: true, messageActions: true, profileNames: true, iceServers: env.WEBRTC_ICE_SERVERS,
     });
     socket.on('room:status', ready);
     broadcastPresence(io, roomChannel, roomId);
     ready();
+
+    socket.on('profile:rename', async (payload, ack) => {
+      if (typeof ack !== 'function') return;
+      const name = normalizeDisplayName(payload?.name);
+      if (!name) return ack({ success: false, message: displayNameError });
+      if (renamingSessions.has(sessionId)) {
+        return ack({ success: false, message: 'A name change is already in progress. Try again.' });
+      }
+      if (name === socket.user.displayName) return ack({ success: true });
+      renamingSessions.add(sessionId);
+      try {
+        await pool.query('DELETE FROM room_guest_profiles WHERE expires_at <= NOW()');
+        const sockets = Array.from(io.sockets.adapter.rooms.get(roomChannel) ?? [], (id) => io.sockets.sockets.get(id))
+          .filter((member) => member?.user.sessionId === sessionId);
+        const { rowCount } = await pool.query(
+          `WITH saved AS (
+             INSERT INTO room_guest_profiles (session_id, room_id, display_name, expires_at)
+             SELECT $3, room.id, $4, to_timestamp($5)
+             FROM chat_rooms room JOIN temporary_credentials cred ON cred.room_id = room.id
+             WHERE room.id = $1 AND room.status = 'open' AND cred.id = $2 AND cred.is_active
+               AND (cred.expires_at IS NULL OR cred.expires_at > NOW()) AND to_timestamp($5) > NOW()
+             FOR SHARE OF room, cred
+             ON CONFLICT (session_id) DO UPDATE SET display_name = EXCLUDED.display_name
+             RETURNING display_name
+           ), presence AS (
+             UPDATE active_users SET display_name = saved.display_name FROM saved
+             WHERE room_id = $1 AND socket_id = ANY($6::text[])
+           ) SELECT display_name FROM saved`,
+          [roomId, credentialId, sessionId, name, expires, sockets.map(({ id }) => id)]
+        );
+        if (!rowCount) return ack({ success: false, message: 'This room session is no longer available.' });
+        for (const member of sockets) {
+          const presence = roomPresence.get(roomId)?.get(member.id);
+          if (!presence) continue;
+          const previousName = member.user.displayName;
+          member.user.displayName = name;
+          presence.displayName = name;
+          if (presence.typing) {
+            member.to(roomChannel).emit('typing:update', { id: member.id, username: previousName, typing: false });
+            member.to(roomChannel).emit('typing:update', { id: member.id, username: name, typing: true });
+          }
+        }
+        broadcastPresence(io, roomChannel, roomId);
+        ack({ success: true });
+      } catch (error) {
+        logger.error('Could not save room profile name', error);
+        ack({ success: false, message: 'Could not save your display name. Try again.' });
+      } finally {
+        renamingSessions.delete(sessionId);
+      }
+    });
 
     // ---- Chat message ----
     socket.on('message:send', async (payload, ack) => {
@@ -124,7 +181,7 @@ function initSocket(io) {
           `INSERT INTO messages (room_id, sender_name, socket_id, content, message_type, sender_session_id)
            VALUES ($1, $2, $3, $4, 'text', $5)
            RETURNING id, sender_name, socket_id, content, message_type, created_at`,
-          [roomId, username, socket.id, content, sessionId]
+          [roomId, socket.user.displayName, socket.id, content, sessionId]
         );
 
         io.to(roomChannel).emit('message:new', result.rows[0]);
@@ -141,14 +198,14 @@ function initSocket(io) {
       const presence = getRoomSockets(roomId);
       const entry = presence.get(socket.id);
       if (entry) entry.typing = true;
-      socket.to(roomChannel).emit('typing:update', { username, typing: true });
+      socket.to(roomChannel).emit('typing:update', { id: socket.id, username: socket.user.displayName, typing: true });
     });
 
     socket.on('typing:stop', () => {
       const presence = getRoomSockets(roomId);
       const entry = presence.get(socket.id);
       if (entry) entry.typing = false;
-      socket.to(roomChannel).emit('typing:update', { username, typing: false });
+      socket.to(roomChannel).emit('typing:update', { id: socket.id, username: socket.user.displayName, typing: false });
     });
 
     // ---- Disconnect / cleanup ----
@@ -157,7 +214,7 @@ function initSocket(io) {
         const presence = getRoomSockets(roomId);
         presence.delete(socket.id);
         if (presence.size === 0) roomPresence.delete(roomId);
-        if (socket.user.username) io.to(roomChannel).emit('typing:update', { username, typing: false });
+        socket.to(roomChannel).emit('typing:update', { id: socket.id, username: socket.user.displayName, typing: false });
         broadcastPresence(io, roomChannel, roomId);
 
         await pool.query('DELETE FROM active_users WHERE socket_id = $1', [socket.id]);
@@ -166,7 +223,7 @@ function initSocket(io) {
           `INSERT INTO messages (room_id, sender_name, content, message_type)
            SELECT id, $2, $3, 'system' FROM chat_rooms WHERE id = $1
            RETURNING id, sender_name, content, message_type, created_at`,
-          [roomId, username, `${username} left the chat.`]
+          [roomId, socket.user.displayName, `${socket.user.displayName} left the chat.`]
         );
 
         if (systemMsg.rows.length) io.to(roomChannel).emit('message:new', systemMsg.rows[0]);

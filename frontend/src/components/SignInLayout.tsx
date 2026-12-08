@@ -34,7 +34,7 @@ export function SignInLayout({ admin = false, backToGuest = admin, title, descri
       </section>
       <Link className="sign-in-route" to={backToGuest ? '/' : '/admin/login'}>
         {backToGuest ? <ArrowLeft size={15} aria-hidden="true" /> : <ShieldCheck size={15} aria-hidden="true" />}
-        {backToGuest ? 'Guest login' : 'Admin login'}
+        {backToGuest ? 'Join a room' : 'Admin login'}
       </Link>
     </main>
   );
@@ -66,11 +66,13 @@ export function SignInError({ message }: { message: string }) {
   if (!message) return null;
   return <p className="sign-in-error" role="alert"><CircleAlert size={17} aria-hidden="true" />{message}</p>;
 }
-export function SignInSubmit({ loading }: { loading: boolean }) {
+export function SignInSubmit({ loading, label = 'Log In', waiting = 'Logging in…' }: {
+  loading: boolean; label?: string; waiting?: string;
+}) {
   return (
     <button className="sign-in-submit" type="submit" disabled={loading}>
       {loading && <LoaderCircle size={17} className="animate-spin" aria-hidden="true" />}
-      {loading ? 'Logging in…' : 'Log In'}
+      {loading ? waiting : label}
     </button>
   );
 }

@@ -32,11 +32,12 @@ async function uploadFile(req, res, next) {
     const socketId = socket?.data.guestToken === extractToken(req) ? socket.id : null;
     const result = await pool.query(
       `INSERT INTO messages (room_id, sender_name, content, message_type, file_url, file_name, file_size, socket_id, sender_session_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       VALUES ($1, COALESCE((SELECT display_name FROM room_guest_profiles WHERE session_id = $9 AND room_id = $1), $2),
+               $3, $4, $5, $6, $7, $8, $9)
        RETURNING id, sender_name, socket_id, content, message_type, file_url, file_name, file_size, created_at`,
       [
         req.guest.roomId,
-        req.guest.username,
+        req.guest.displayName,
         isImage ? `📷 ${originalname}` : `📎 ${originalname}`,
         messageType,
         fileUrl,

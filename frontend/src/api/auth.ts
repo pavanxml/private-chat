@@ -17,6 +17,7 @@ export interface RoomLoginResponse {
   token: string;
   room: { id: number; roomCode: string; name: string };
   username: string;
+  displayName?: string;
 }
 
 export async function adminLogin(username: string, password: string) {
@@ -27,11 +28,19 @@ export async function adminLogin(username: string, password: string) {
   return res.data.data as AdminLoginResponse;
 }
 
-export async function roomLogin(roomCode: string, username: string, password: string) {
+export async function roomLogin(roomCode: string, username: string, password: string, displayName: string) {
   const res = await client.post<ApiResponse<RoomLoginResponse>>('/auth/room/login', {
     roomCode,
     username,
     password,
+    displayName,
+  }, loginOptions);
+  return res.data.data as RoomLoginResponse;
+}
+
+export async function joinRoomInvite(roomCode: string, inviteToken: string, displayName: string) {
+  const res = await client.post<ApiResponse<RoomLoginResponse>>('/auth/room/invite', {
+    roomCode, inviteToken, displayName,
   }, loginOptions);
   return res.data.data as RoomLoginResponse;
 }

@@ -1,6 +1,8 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { Check, Moon, Settings2, Sun, X } from 'lucide-react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Check, Moon, Pencil, Settings2, Sun, X } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
+import Button from '@/components/Button';
+import Input from '@/components/Input';
 import './chat-settings.css';
 
 const avatarColors = ['Mint', 'Sage', 'Fern', 'Pine'] as const;
@@ -34,15 +36,47 @@ export function useChatAvatar(username: string) {
 }
 
 interface Props {
-  username: string;
+  displayName: string;
+  renameAvailable: boolean;
+  renameProfile: (name: string) => Promise<void>;
   avatarColor: AvatarColor;
   updateAvatarColor: (color: AvatarColor) => void;
   children?: ReactNode;
 }
 
-export default function ChatSettings({ username, avatarColor, updateAvatarColor, children }: Props) {
+export default function ChatSettings({ displayName, renameAvailable, renameProfile, avatarColor, updateAvatarColor, children }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const { isDark, toggleTheme } = useTheme();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [savingName, setSavingName] = useState(false);
+  const [renameError, setRenameError] = useState('');
+  const renameButtonRef = useRef<HTMLButtonElement>(null);
+
+  function clearRename() {
+    setDraft(null);
+    setRenameError('');
+  }
+
+  function closeEditor() {
+    clearRename();
+    requestAnimationFrame(() => renameButtonRef.current?.focus());
+  }
+
+  async function saveName(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = draft?.trim();
+    if (savingName || !renameAvailable || !name) return;
+    setSavingName(true);
+    setRenameError('');
+    try {
+      await renameProfile(name);
+      closeEditor();
+    } catch (error) {
+      setRenameError(error instanceof Error ? error.message : 'Could not save your display name.');
+    } finally {
+      setSavingName(false);
+    }
+  }
 
   return (
     <>
@@ -50,7 +84,7 @@ export default function ChatSettings({ username, avatarColor, updateAvatarColor,
         onClick={() => dialogRef.current?.showModal()}>
         <Settings2 size={19} aria-hidden="true" />
       </button>
-      <dialog className="chat-settings" ref={dialogRef} aria-labelledby="chat-settings-title">
+      <dialog className="chat-settings" ref={dialogRef} aria-labelledby="chat-settings-title" onClose={clearRename}>
         <header className="chat-settings-header">
           <h2 id="chat-settings-title">Chat settings</h2>
           <button type="button" className="chat-icon" aria-label="Close settings" onClick={() => dialogRef.current?.close()}>
@@ -61,9 +95,28 @@ export default function ChatSettings({ username, avatarColor, updateAvatarColor,
           <section aria-labelledby="chat-profile-title">
             <h3 id="chat-profile-title">Your profile</h3>
             <div className="chat-setting-profile">
-              <span className="avatar" data-avatar-color={avatarColor} aria-hidden="true">{getAvatarInitials(username)}</span>
-              <div><strong>{username}</strong><small>Guest</small></div>
+              <span className="avatar" data-avatar-color={avatarColor} aria-hidden="true">{getAvatarInitials(displayName)}</span>
+              <div className="chat-profile-name"><strong>{displayName}</strong></div>
+              {draft === null && <Button type="button" size="sm" variant="secondary" ref={renameButtonRef}
+                disabled={savingName || !renameAvailable} onClick={() => setDraft(displayName)}>
+                <Pencil size={14} aria-hidden="true" /> Rename
+              </Button>}
             </div>
+            {draft !== null && (
+              <form className="chat-profile-rename" onSubmit={saveName}>
+                <Input label="Display name" id="room-display-name" value={draft} maxLength={64} required autoFocus
+                  autoComplete="off" disabled={savingName} aria-invalid={Boolean(renameError)}
+                  aria-describedby="room-display-name-hint"
+                  onChange={(event) => { setDraft(event.target.value); setRenameError(''); }} />
+                <p id="room-display-name-hint">Room members will see this name on new messages.</p>
+                {renameError && <p role="alert" className="chat-profile-error">{renameError}</p>}
+                <div className="chat-profile-actions">
+                  <Button type="button" size="sm" variant="ghost" disabled={savingName} onClick={closeEditor}>Cancel</Button>
+                  <Button type="submit" size="sm" isLoading={savingName}
+                    disabled={!renameAvailable || !draft.trim() || draft.trim() === displayName}>Save name</Button>
+                </div>
+              </form>
+            )}
             <fieldset className="chat-colors">
               <legend>Avatar color on this device</legend>
               {avatarColors.map((color) => (

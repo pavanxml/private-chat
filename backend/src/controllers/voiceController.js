@@ -18,7 +18,7 @@ async function sendVoice(req, res, next) {
   try {
     if (!req.file || !voiceTypes.has(req.file.mimetype)) throw new AppError('Attach an audio recording.', 400);
     const mime = voiceFormat(req.file);
-    const { roomId, username } = req.guest;
+    const { roomId } = req.guest;
     const io = req.app.get('io');
     const socket = io?.sockets.sockets.get(req.body.socketId);
     if (!socket?.rooms.has(`room:${roomId}`) || socket.data.guestToken !== extractToken(req)) {
@@ -35,7 +35,7 @@ async function sendVoice(req, res, next) {
         SELECT id, $4, $5 FROM message RETURNING message_id
       )
       SELECT message.* FROM message JOIN voice ON voice.message_id = message.id`,
-      [roomId, username, socket.id, mime, req.file.buffer, req.guest.sessionId]
+      [roomId, socket.user.displayName, socket.id, mime, req.file.buffer, req.guest.sessionId]
     );
     const message = result.rows[0];
     if (!message) throw new AppError('This room is no longer open.', 409);

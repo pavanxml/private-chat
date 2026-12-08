@@ -50,6 +50,7 @@ function requireGuest(req, res, next) {
       sessionId: guestSessionId(token),
       roomCode: payload.roomCode,
       username: payload.username,
+      displayName: payload.displayName ?? payload.username,
     };
     return next();
   } catch (err) {

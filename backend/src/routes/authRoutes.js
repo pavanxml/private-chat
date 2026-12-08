@@ -28,6 +28,7 @@ router.post(
   validate,
   authController.roomLogin
 );
+router.post('/room/invite', authController.joinRoomInvite);
 
 // Returns whoever the current bearer token represents (admin or guest).
 router.get('/me', (req, res) => {

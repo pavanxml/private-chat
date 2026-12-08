@@ -1,10 +1,10 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import type { Socket } from 'socket.io-client';
 import { connectSocket, disconnectSocket } from '@/api/socket';
 import type { ChatMessage } from '@/types';
 
 export type RoomMember = { id: string; name: string };
-type Features = { calls: boolean; voice: boolean; attachments: boolean; messageActions: boolean; iceServers: RTCIceServer[] };
+type Features = { calls: boolean; voice: boolean; attachments: boolean; messageActions: boolean; profileNames?: boolean; iceServers: RTCIceServer[] };
 
 const baseFeatures: Features = { calls: false, voice: false, attachments: false, messageActions: false, iceServers: [] };
 
@@ -35,7 +35,8 @@ export function useChatSocket({ token, onRoomClosed }: Options) {
   const [socket, setSocket] = useState<Socket | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [members, setMembers] = useState<RoomMember[]>([]);
-  const [typingUsers, setTypingUsers] = useState<string[]>([]);
+  const [typing, setTyping] = useState<Record<string, string>>({});
+  const [displayName, setDisplayName] = useState<string>();
   const [connected, setConnected] = useState(false);
   const [features, setFeatures] = useState(baseFeatures);
 
@@ -46,7 +47,7 @@ export function useChatSocket({ token, onRoomClosed }: Options) {
     connection.on('disconnect', () => {
       setConnected(false);
       setMembers([]);
-      setTypingUsers([]);
+      setTyping({});
       setFeatures(baseFeatures);
     });
     connection.on('connect_error', (error: Error) => {
@@ -54,6 +55,7 @@ export function useChatSocket({ token, onRoomClosed }: Options) {
     });
     connection.on('presence:update', (payload: { members?: RoomMember[]; onlineUsers: string[] }) => {
       setMembers(payload.members ?? payload.onlineUsers.map((name) => ({ id: '', name })));
+      setDisplayName(payload.members?.find((member) => member.id === connection.id)?.name);
       setConnected(true);
     });
     connection.on('room:ready', (data: Features) => setFeatures((current) => current.calls ? current : data));
@@ -65,8 +67,15 @@ export function useChatSocket({ token, onRoomClosed }: Options) {
       setMessages((current) => mergeMessages(current, [message]));
     });
     connection.on('history:cleared', () => setMessages([]));
-    connection.on('typing:update', ({ username, typing }: { username: string; typing: boolean }) => {
-      setTypingUsers((current) => typing ? [...new Set([...current, username])] : current.filter((name) => name !== username));
+    connection.on('typing:update', ({ id, username, typing }: { id?: string; username: string; typing: boolean }) => {
+      setTyping((current) => {
+        const key = id ?? username;
+        if (typing) return { ...current, [key]: username };
+        if (!Object.prototype.hasOwnProperty.call(current, key)) return current;
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
     });
     connection.on('error_message', ({ message }: { message: string }) => onRoomClosed(message));
     connection.on('room:closed', ({ message }: { message: string }) => onRoomClosed(message));
@@ -86,5 +95,12 @@ export function useChatSocket({ token, onRoomClosed }: Options) {
   const startTyping = useCallback(() => { socket?.volatile.emit('typing:start'); }, [socket]);
   const stopTyping = useCallback(() => { socket?.volatile.emit('typing:stop'); }, [socket]);
 
-  return { messages, setMessages, members, typingUsers, connected, features, socket, sendMessage, startTyping, stopTyping };
+  const renameProfile = async (name: string) => {
+    if (!socket?.connected) throw new Error('Reconnect to the room to change your name.');
+    const ack = await socket.timeout(10000).emitWithAck('profile:rename', { name });
+    if (!ack?.success) throw new Error(ack?.message || 'Could not save your display name.');
+  };
+
+  const typingUsers = useMemo(() => [...new Set(Object.values(typing))], [typing]);
+  return { messages, setMessages, members, typingUsers, connected, features, socket, sendMessage, startTyping, stopTyping, displayName, renameProfile };
 }

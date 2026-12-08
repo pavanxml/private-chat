@@ -4,6 +4,21 @@ const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const env = require('../config/env');
 const { AppError } = require('../middleware/errorHandler');
+const { normalizeDisplayName, displayNameError } = require('../utils/displayName');
+
+function startGuestSession(res, room, credential, displayName) {
+  const token = jwt.sign(
+    { sub: credential.id, roomId: room.id, roomCode: room.room_code, username: credential.username,
+      displayName, role: 'guest' },
+    env.JWT_SECRET,
+    { expiresIn: env.JWT_EXPIRES_IN, jwtid: randomUUID() }
+  );
+  res.set('Cache-Control', 'no-store').json({
+    success: true,
+    data: { token, room: { id: room.id, roomCode: room.room_code, name: room.name },
+      username: credential.username, displayName },
+  });
+}
 
 /**
  * POST /api/auth/admin/login
@@ -55,6 +70,8 @@ async function adminLogin(req, res, next) {
 async function roomLogin(req, res, next) {
   try {
     const { roomCode, username, password } = req.body;
+    const displayName = req.body.displayName === undefined ? username : normalizeDisplayName(req.body.displayName);
+    if (!displayName) throw new AppError(displayNameError, 400);
 
     const roomResult = await pool.query(
       'SELECT id, room_code, name, status FROM chat_rooms WHERE room_code = $1',
@@ -97,28 +114,37 @@ async function roomLogin(req, res, next) {
       throw new AppError('Invalid credentials for this room.', 401);
     }
 
-    const token = jwt.sign(
-      {
-        sub: cred.id,
-        roomId: room.id,
-        roomCode: room.room_code,
-        username: cred.username,
-        role: 'guest',
-      },
-      env.JWT_SECRET,
-      { expiresIn: env.JWT_EXPIRES_IN, jwtid: randomUUID() }
-    );
-
-    return res.json({
-      success: true,
-      data: {
-        token,
-        room: { id: room.id, roomCode: room.room_code, name: room.name },
-        username: cred.username,
-      },
-    });
+    return startGuestSession(res, room, cred, displayName);
   } catch (err) {
     return next(err);
+  }
+}
+
+async function joinRoomInvite(req, res, next) {
+  try {
+    const displayName = normalizeDisplayName(req.body?.displayName);
+    if (!displayName) throw new AppError(displayNameError, 400);
+    const invalid = new AppError('This invite is invalid or expired. Ask the room owner for a new one.', 401);
+    const { inviteToken, roomCode } = req.body;
+    if (typeof inviteToken !== 'string' || inviteToken.length > 1024 || typeof roomCode !== 'string') throw invalid;
+    let invite;
+    try {
+      invite = jwt.verify(inviteToken, env.JWT_SECRET);
+    } catch {
+      throw invalid;
+    }
+    if (invite.role !== 'room_invite' || invite.roomCode !== roomCode.toUpperCase()) throw invalid;
+    const { rows: [room] } = await pool.query(
+      `SELECT r.id, r.room_code, r.name, c.id AS credential_id, c.username
+       FROM chat_rooms r JOIN temporary_credentials c ON c.room_id = r.id
+       WHERE r.id = $1 AND r.room_code = $2 AND r.status = 'open' AND c.id = $3 AND c.is_active
+         AND (c.expires_at IS NULL OR c.expires_at > NOW())`,
+      [invite.roomId, invite.roomCode, invite.sub]
+    );
+    if (!room) throw invalid;
+    return startGuestSession(res, room, { id: room.credential_id, username: room.username }, displayName);
+  } catch (error) {
+    return next(error);
   }
 }
 
@@ -133,4 +159,4 @@ async function me(req, res) {
   return res.status(401).json({ success: false, message: 'Not authenticated.' });
 }
 
-module.exports = { adminLogin, roomLogin, me };
+module.exports = { adminLogin, roomLogin, joinRoomInvite, me };

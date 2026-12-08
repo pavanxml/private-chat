@@ -29,7 +29,12 @@
 .chat-settings-body section + section { border-top: 1px solid var(--outline); margin-top: 13px; padding-top: 12px; }
 .chat-setting-profile { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
 .chat-setting-profile strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
-.chat-setting-profile small { display: block; color: var(--muted); font-size: 11px; }
+.chat-profile-name { flex: 1; min-width: 0; }
+.chat-profile-rename { display: grid; gap: 7px; margin-bottom: 13px; padding: 10px; border: 1px solid var(--outline); border-radius: 10px; }
+.chat-profile-rename p { color: var(--muted); font-size: 12px; }
+.chat-profile-rename .chat-profile-error { color: #a73547; }
+.dark .chat-profile-rename .chat-profile-error { color: #ffbdc8; }
+.chat-profile-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .chat-colors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .chat-colors legend { margin-bottom: 6px; color: var(--muted); font-size: 12px; }
 .chat-colors label {

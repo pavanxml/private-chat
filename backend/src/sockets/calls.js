@@ -32,7 +32,7 @@ function attachCalls(io, socket, roomChannel) {
     calls.set(socket.id, call);
     calls.set(target.id, call);
     reply(ack, { id: call.id });
-    target.emit('call:incoming', { id: call.id, name: socket.user.username, mode: call.mode });
+    target.emit('call:incoming', { id: call.id, name: socket.user.displayName, mode: call.mode });
   });
 
   socket.on('call:accept', (data, ack) => {

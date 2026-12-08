@@ -40,7 +40,7 @@ function createApp() {
     message: { success: false, message: 'Too many attempts. Please try again later.' },
   });
   app.use('/api/auth/admin/login', loginLimiter);
-  app.use('/api/auth/room/login', loginLimiter);
+  app.use(['/api/auth/room/login', '/api/auth/room/invite'], loginLimiter);
 
   // General API rate limit.
   const apiLimiter = rateLimit({

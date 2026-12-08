@@ -26,10 +26,10 @@ export default function CredentialResultModal({ credential, onClose }: Credentia
   };
 
   return (
-    <Modal isOpen={!!credential} onClose={onClose} title="Credentials Generated">
+    <Modal isOpen={!!credential} onClose={onClose} title="Room invite">
       <div className="flex flex-col gap-3">
         <p className="text-sm text-[color:var(--muted)]">
-          Share these details with the guest. The password is shown only once — copy it now.
+          Share the invite link with the people you want in the room. They only need to enter their name.
         </p>
 
         <FieldRow label="URL" value={fullUrl} onCopy={() => copyToClipboard(fullUrl, 'URL')} />

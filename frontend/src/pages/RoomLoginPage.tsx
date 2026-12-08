@@ -1,18 +1,21 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Hash, LockKeyhole, MessageCirclePlus, UserRound } from 'lucide-react';
 import { SignInError, SignInField, SignInLayout, SignInSubmit } from '@/components/SignInLayout';
-import { roomLogin } from '@/api/auth';
+import { joinRoomInvite, roomLogin } from '@/api/auth';
 import { extractErrorMessage } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 
 export default function RoomLoginPage() {
   const { roomCode: invite } = useParams<{ roomCode?: string }>();
-  return <RoomSignIn key={invite ?? ''} invite={invite} />;
+  const { hash, key } = useLocation();
+  const inviteToken = invite ? new URLSearchParams(hash.slice(1)).get('invite') : null;
+  return <RoomSignIn key={key} invite={invite} inviteToken={inviteToken} />;
 }
 
-function RoomSignIn({ invite }: { invite?: string }) {
+function RoomSignIn({ invite, inviteToken }: { invite?: string; inviteToken: string | null }) {
   const [code, setCode] = useState(invite?.toUpperCase() || '');
+  const [username, setUsername] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -25,24 +28,31 @@ function RoomSignIn({ invite }: { invite?: string }) {
     if (loading) return;
 
     const roomCode = code.trim().toUpperCase();
-    const username = name.trim();
-    if (!roomCode || !username || !password) {
-      setError('Enter your room code, username, and password.');
+    const displayName = name.trim();
+    if (!displayName) {
+      setError('Enter the name you want room members to see.');
+      return;
+    }
+    if (!roomCode || (!inviteToken && (!username.trim() || !password))) {
+      setError('Enter the room code, username, and password from your invite.');
       return;
     }
 
     setError('');
     setLoading(true);
     try {
-      const result = await roomLogin(roomCode, username, password);
+      const result = inviteToken
+        ? await joinRoomInvite(roomCode, inviteToken, displayName)
+        : await roomLogin(roomCode, username.trim(), password, displayName);
       loginGuest({
         token: result.token,
         username: result.username,
+        displayName: result.displayName,
         roomId: result.room.id,
         roomCode: result.room.roomCode,
         roomName: result.room.name,
       });
-      navigate(`/chat/${result.room.roomCode}/room`);
+      navigate(`/chat/${result.room.roomCode}/room`, { replace: true });
     } catch (failure) {
       setError(extractErrorMessage(failure));
     } finally {
@@ -51,18 +61,24 @@ function RoomSignIn({ invite }: { invite?: string }) {
   }
 
   return (
-    <SignInLayout title="Log In" description="Enter the details from your room invite.">
+    <SignInLayout title="Join a room" description={inviteToken
+      ? 'Choose the name that people in this room will see.'
+      : 'Enter your name and the details from your room invite.'}>
       <form className="sign-in-form" onSubmit={submit}>
-        <SignInField icon={Hash} label="Room code" name="roomCode" required value={code}
-          onChange={(event) => setCode(event.target.value.toUpperCase())}
-          autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={16} placeholder="e.g. ABCD123" />
-        <SignInField icon={UserRound} label="Username" name="username" required value={name}
-          onChange={(event) => setName(event.target.value)} autoComplete="username" autoCapitalize="none"
-          spellCheck={false} maxLength={64} placeholder="Enter your username" />
-        <SignInField icon={LockKeyhole} label="Password" name="password" type="password" required value={password}
-          onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="Enter your password" />
+        <SignInField icon={UserRound} label="Your name" name="displayName" required value={name}
+          onChange={(event) => setName(event.target.value)} autoComplete="nickname" maxLength={64} placeholder="Enter your name" />
+        {!inviteToken && <>
+          <SignInField icon={Hash} label="Room code" name="roomCode" required value={code}
+            onChange={(event) => setCode(event.target.value.toUpperCase())}
+            autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={16} placeholder="e.g. ABCD123" />
+          <SignInField icon={UserRound} label="Invite username" name="username" required value={username}
+            onChange={(event) => setUsername(event.target.value)} autoComplete="username" autoCapitalize="none"
+            spellCheck={false} maxLength={64} placeholder="Username from your invite" />
+          <SignInField icon={LockKeyhole} label="Invite password" name="password" type="password" required value={password}
+            onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="Password from your invite" />
+        </>}
         <SignInError message={error} />
-        <SignInSubmit loading={loading} />
+        <SignInSubmit loading={loading} label="Join chat" waiting="Joining…" />
       </form>
       {!invite && <Link className="sign-in-room-link" to="/my-room"><MessageCirclePlus size={17} aria-hidden="true" /> Create or manage my room</Link>}
     </SignInLayout>

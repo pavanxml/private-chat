@@ -1,4 +1,5 @@
 const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const env = require('../config/env');
 const { generateUsername, generatePassword } = require('../utils/generateId');
@@ -34,16 +35,22 @@ async function generateCredentials(req, res, next) {
        RETURNING id, username, expires_at, created_at`,
       [id, username, passwordHash, expiresAt]
     );
+    const roomCode = roomResult.rows[0].room_code;
+    const inviteToken = jwt.sign(
+      { role: 'room_invite', sub: result.rows[0].id, roomId: roomResult.rows[0].id, roomCode },
+      env.JWT_SECRET,
+      expiresInHours ? { expiresIn: Math.round(expiresInHours * 3600) } : {}
+    );
 
     return res.status(201).json({
       success: true,
       data: {
         id: result.rows[0].id,
-        roomCode: roomResult.rows[0].room_code,
+        roomCode,
         username: result.rows[0].username,
         password: plainPassword, // returned once, in plaintext, for the admin to share
         expiresAt: result.rows[0].expires_at,
-        joinUrl: `/chat/${roomResult.rows[0].room_code}`,
+        joinUrl: `/chat/${roomCode}#invite=${inviteToken}`,
       },
     });
   } catch (err) {

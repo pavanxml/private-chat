@@ -6,13 +6,11 @@ import Button from '@/components/Button';
 import Modal from '@/components/Modal';
 import CredentialResultModal from '@/components/CredentialResultModal';
 import { SignInError, SignInField, SignInLayout } from '@/components/SignInLayout';
-import { roomLogin } from '@/api/auth';
 import { extractErrorMessage } from '@/api/client';
 import {
   createOwnerRoom, createRoomInvite, deleteOwnerRoom, getOwnerRoom,
   readOwnerToken, requestRoomCode, saveOwnerToken, verifyRoomCode,
 } from '@/api/phoneRooms';
-import { useAuth } from '@/context/AuthContext';
 import type { ChatRoom, GeneratedCredential } from '@/types';
 
 export default function PhoneRoomsPage() {
@@ -31,7 +29,6 @@ export default function PhoneRoomsPage() {
   const [error, setError] = useState('');
   const inFlight = useRef(false);
   const navigate = useNavigate();
-  const { loginGuest } = useAuth();
 
   const signOut = useCallback(() => {
     saveOwnerToken(null);
@@ -131,10 +128,7 @@ export default function PhoneRoomsPage() {
     void perform(async () => {
       const credentials = invite ?? await createRoomInvite(token, room.id);
       setInvite(credentials);
-      const guest = await roomLogin(credentials.roomCode, credentials.username, credentials.password);
-      loginGuest({ token: guest.token, username: guest.username, roomId: guest.room.id,
-        roomCode: guest.room.roomCode, roomName: guest.room.name });
-      navigate(`/chat/${guest.room.roomCode}/room`);
+      navigate(credentials.joinUrl);
     });
   }
 

@@ -11,6 +11,7 @@ interface GuestSession {
   role: 'guest';
   token: string;
   username: string;
+  displayName?: string;
   roomId: number;
   roomCode: string;
   roomName: string;
@@ -23,7 +24,7 @@ interface AuthContextValue {
   isAdmin: boolean;
   isGuest: boolean;
   loginAdmin: (token: string, username: string) => void;
-  loginGuest: (params: { token: string; username: string; roomId: number; roomCode: string; roomName: string }) => void;
+  loginGuest: (params: Omit<GuestSession, 'role'>) => void;
   logout: () => void;
 }
 
@@ -68,7 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const loginGuest = useCallback(
-    (params: { token: string; username: string; roomId: number; roomCode: string; roomName: string }) => {
+    (params: Omit<GuestSession, 'role'>) => {
       persist({ role: 'guest', ...params });
     },
     [persist]

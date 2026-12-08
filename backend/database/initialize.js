@@ -36,7 +36,8 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
         )
       ) AS media_ready,
       to_regclass('idx_chat_rooms_phone_owner') IS NOT NULL AS phone_rooms_ready,
-      to_regclass('phone_verifications') IS NOT NULL AS phone_verifications_ready
+      to_regclass('phone_verifications') IS NOT NULL AS phone_verifications_ready,
+      to_regclass('room_guest_profiles') IS NOT NULL AS room_guest_profiles_ready
     `);
     if (!state.base_ready) {
       const schema = await fs.readFile(path.join(__dirname, 'schema.sql'), 'utf8');
@@ -62,6 +63,18 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
           consumed BOOLEAN NOT NULL DEFAULT FALSE
         );
         CREATE INDEX IF NOT EXISTS idx_phone_verifications_expiry ON phone_verifications(expires_at);
+      `);
+    }
+
+    if (!state.room_guest_profiles_ready) {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS room_guest_profiles (
+          session_id CHAR(64) PRIMARY KEY,
+          room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+          display_name VARCHAR(64) NOT NULL,
+          expires_at TIMESTAMPTZ NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_room_guest_profiles_expiry ON room_guest_profiles(expires_at);
       `);
     }
 

@@ -149,7 +149,10 @@ function Room({ session }: { session: Guest }) {
             <button className="chat-icon" disabled={!canCall} aria-label="Start audio call" title="Start audio call" onClick={() => startCall('audio')}><Phone size={19} /></button>
             <button className="chat-icon" disabled={!canCall} aria-label="Start video call" title="Start video call" onClick={() => startCall('video')}><Video size={21} /></button>
             <button className="chat-icon people-toggle" aria-label="Participants" title="Participants" aria-expanded={panel} onClick={() => setPanel(!panel)}><Users size={19} /></button>
-            <ChatSettings username={session.username} avatarColor={avatarColor} updateAvatarColor={updateAvatarColor}>
+            <ChatSettings displayName={chat.displayName ?? session.displayName ?? session.username}
+              renameAvailable={connected && Boolean(features.profileNames)}
+              renameProfile={async (name) => { await chat.renameProfile(name); showToast('Display name updated.', 'success'); }}
+              avatarColor={avatarColor} updateAvatarColor={updateAvatarColor}>
               {alerts.supported && (
                 <button type="button" className="chat-setting-toggle" aria-pressed={Boolean(alerts.mode)}
                   disabled={alerts.working} onClick={() => void alerts.toggle().catch(error)}>
