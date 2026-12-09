@@ -1,3 +1,5 @@
+const { existsSync } = require('node:fs');
+const path = require('node:path');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -14,12 +16,19 @@ const uploadRoutes = require('./routes/uploadRoutes');
 
 function createApp() {
   const app = express();
+  const frontend = path.join(__dirname, '../web');
+  const entry = path.join(frontend, 'index.html');
+  const servesFrontend = existsSync(entry);
   if (process.env.RENDER === 'true') app.set('trust proxy', 1);
 
   // ---- Security & parsing middleware ----
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' }, // allow serving uploaded files
+      ...(servesFrontend && { contentSecurityPolicy: { directives: {
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        mediaSrc: ["'self'", 'blob:'],
+      } } }),
     })
   );
   app.use(
@@ -61,6 +70,12 @@ function createApp() {
   app.use('/api/credentials', credentialRoutes);
   app.use('/api/guest/rooms', messageRoutes);
   app.use('/api/guest/rooms', uploadRoutes);
+
+  if (servesFrontend) {
+    app.use(express.static(frontend, { index: false }));
+    app.get(['/', '/my-room', '/chat/:roomCode', '/chat/:roomCode/room', '/admin', '/admin/login', '/admin/dashboard'],
+      (_req, res) => res.set('Cache-Control', 'no-cache').sendFile(entry));
+  }
 
   // ---- 404 + error handling ----
   app.use(notFoundHandler);
