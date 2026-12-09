@@ -259,6 +259,9 @@
 .chat-send { width: 39px; height: 39px; display: grid; place-items: center; border-radius: 9px; background: var(--accent); color: var(--action-text); flex: none; }
 .chat-send:disabled { opacity: .4; cursor: not-allowed; }
 .composer-help { display: block; text-align: right; margin: 5px 2px 1px; color: var(--muted); font-size: 10px; }
+.attachment-control { flex: none; }
+.attachment-actions { display: flex; gap: 4px; }
+.attachment-toggle.chat-icon, .attachment-actions span { display: none; }
 .photo-composer { align-items: center; padding: 6px; gap: 7px; }
 .photo-composer img { width: clamp(58px, 15vw, 106px); height: clamp(52px, 10dvh, 78px); border-radius: 9px; background: var(--panel); object-fit: contain; }
 .photo-selection { flex: 1; min-width: 0; padding: 0 2px; }
@@ -399,4 +402,81 @@
   .room-title h1 { font-size: 14px; }
   .composer-row .chat-icon { min-width: 30px; padding: 0 5px; }
   .message-options-button { width: 30px; }
+}
+
+@media (max-width: 600px) {
+  .composer {
+    width: calc(100% - 16px);
+    padding-bottom: max(5px, env(safe-area-inset-bottom));
+  }
+  .room-typing:empty { min-height: 0; }
+  .message-composer {
+    position: relative;
+    min-height: 50px;
+    gap: 0;
+    padding: 2px;
+    border-radius: 22px;
+  }
+  .message-composer:focus-within {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .message-composer textarea {
+    min-width: 0;
+    min-height: 44px;
+    padding: 11px 4px;
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .message-composer .chat-icon, .message-composer .chat-send {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .message-composer .composer-mic, .message-composer .composer-send {
+    background: var(--accent);
+    color: var(--action-text);
+  }
+  .message-composer .composer-mic {
+    padding: 5px;
+    background-clip: content-box;
+  }
+  .message-composer .composer-mic:hover:not(:disabled) {
+    background: var(--accent-strong) content-box;
+    color: var(--action-text);
+  }
+  .message-composer .composer-mic svg { width: 16px; height: 16px; }
+  .message-composer .composer-mic[data-show-voice="false"],
+  .message-composer .composer-send[data-show-voice="true"],
+  .composer-help[data-idle="true"] { display: none; }
+  .attachment-toggle.chat-icon { display: inline-grid; }
+  .attachment-actions {
+    display: none;
+    position: absolute;
+    z-index: 10;
+    bottom: calc(100% + 6px);
+    left: 0;
+    padding: 5px;
+    border: 1px solid var(--outline);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: 0 8px 24px #072d2352;
+  }
+  .attachment-actions[data-open="true"] { display: flex; }
+  .attachment-actions .chat-icon {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 3px;
+    width: 65px;
+    height: 54px;
+    border-radius: 9px;
+    color: var(--text);
+  }
+  .attachment-actions span { display: block; font-size: 12px; }
+  .message-composer .emoji-control { position: static; }
+  .message-composer .emoji-popover { right: -1px; bottom: calc(100% + 6px); }
+  .message-composer .epr-preview { display: none; }
 }

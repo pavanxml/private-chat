@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, Suspense, lazy } from 'react';
-import { AudioLines, Camera, ImagePlus, Mic, Paperclip, Send, Smile, Square, Trash2, X } from 'lucide-react';
+import { AudioLines, Camera, ImagePlus, Mic, Paperclip, Plus, Send, Smile, Square, Trash2, X } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import ChatCamera from './ChatCamera';
 
@@ -34,6 +34,7 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
   const [value, setValue] = useState('');
   const [pending, setPending] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
+  const [showAttachments, setShowAttachments] = useState(false);
   const [seconds, setSeconds] = useState<number | null>(null);
   const [starting, setStarting] = useState(false);
   const [audio, setAudio] = useState<Blob>();
@@ -46,6 +47,8 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
   const photoRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
+  const attachmentsRef = useRef<HTMLDivElement>(null);
+  const attachmentToggleRef = useRef<HTMLButtonElement>(null);
   const recording = useRef<Recording>();
   const mounted = useRef(false);
   const typing = useRef<number>();
@@ -82,10 +85,11 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
   useEffect(() => {
     const outside = (event: PointerEvent) => {
       if (!pickerRef.current?.contains(event.target as Node)) setShowEmoji(false);
+      if (!attachmentsRef.current?.contains(event.target as Node)) setShowAttachments(false);
     };
-    if (showEmoji) document.addEventListener('pointerdown', outside);
+    if (showEmoji || showAttachments) document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
-  }, [showEmoji]);
+  }, [showEmoji, showAttachments]);
 
   const insertEmoji = (emoji: string) => {
     const field = textRef.current;
@@ -229,14 +233,27 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
             }}><Send size={18} /></button>}
         </div>
       ) : (
-        <div className="composer-row">
-          <button className="chat-icon" aria-label="Attach a file" disabled={disabled || pending} onClick={() => fileRef.current?.click()}><Paperclip size={19} /></button>
-          <button className="chat-icon" aria-label="Add a photo" title="Add a photo" disabled={disabled || pending || starting}
-            onClick={() => photoRef.current?.click()}><ImagePlus size={19} /></button>
-          <button type="button" className="chat-icon" aria-haspopup="dialog" aria-label="Open camera" title="Open camera"
-            disabled={disabled || pending || starting || !navigator.mediaDevices?.getUserMedia}
-            onClick={() => setShowCamera(true)}><Camera size={19} /></button>
-          <textarea ref={textRef} rows={1} maxLength={4000} value={value} placeholder={disabled ? 'Connecting to the room…' : 'Write a message…'} aria-label="Message"
+        <div className="composer-row message-composer">
+          <div className="attachment-control" ref={attachmentsRef} onKeyDown={(event) => {
+            if (event.key === 'Escape' && showAttachments) {
+              setShowAttachments(false);
+              attachmentToggleRef.current?.focus();
+            }
+          }}>
+            <button type="button" className="chat-icon attachment-toggle" ref={attachmentToggleRef} aria-label="Add attachment"
+              aria-expanded={showAttachments} aria-controls="composer-attachments" disabled={disabled || pending || starting}
+              onClick={() => { setShowEmoji(false); setShowAttachments(!showAttachments); }}><Plus size={22} /></button>
+            <div id="composer-attachments" className="attachment-actions" data-open={showAttachments}>
+              <button className="chat-icon" aria-label="Attach a file" title="Attach a file" disabled={disabled || pending}
+                onClick={() => { setShowAttachments(false); fileRef.current?.click(); }}><Paperclip size={19} /><span>File</span></button>
+              <button className="chat-icon" aria-label="Add a photo" title="Add a photo" disabled={disabled || pending || starting}
+                onClick={() => { setShowAttachments(false); photoRef.current?.click(); }}><ImagePlus size={19} /><span>Photo</span></button>
+              <button type="button" className="chat-icon" aria-haspopup="dialog" aria-label="Open camera" title="Open camera"
+                disabled={disabled || pending || starting || !navigator.mediaDevices?.getUserMedia}
+                onClick={() => { setShowAttachments(false); setShowCamera(true); }}><Camera size={19} /><span>Camera</span></button>
+            </div>
+          </div>
+          <textarea ref={textRef} rows={1} maxLength={4000} value={value} placeholder={disabled ? 'Connecting…' : 'Message'} aria-label="Message" enterKeyHint="send"
             onPaste={(event) => {
               const image = Array.from(event.clipboardData.files).find((file) => file.type.startsWith('image/')) ??
                 Array.from(event.clipboardData.items).find((item) => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile();
@@ -255,7 +272,8 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
             }} />
           <div className="emoji-control" ref={pickerRef}>
-            <button className="chat-icon" aria-label="Choose an emoji" aria-expanded={showEmoji} onClick={() => setShowEmoji(!showEmoji)}><Smile size={19} /></button>
+            <button className="chat-icon" aria-label="Choose an emoji" aria-expanded={showEmoji}
+              onClick={() => { setShowAttachments(false); setShowEmoji(!showEmoji); }}><Smile size={19} /></button>
             {showEmoji && (
               <div className="emoji-popover">
                 <div className="emoji-shortcuts" role="group" aria-label="Quick emojis">
@@ -264,17 +282,22 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
                   ))}
                 </div>
                 <Suspense fallback={<p>Loading emoji…</p>}>
-                  <EmojiPicker height={320} width="min(310px, calc(100vw - 30px))"
+                  <EmojiPicker height="min(320px, 52dvh)" width="min(310px, calc(100vw - 30px))"
                     theme={(isDark ? 'dark' : 'light') as never} onEmojiClick={({ emoji }) => insertEmoji(emoji)} />
                 </Suspense>
               </div>
             )}
           </div>
-          <button className="chat-icon" aria-label="Record voice message" title={voiceEnabled ? 'Record voice message' : 'Voice messages unavailable'} disabled={!voiceEnabled || disabled || starting || pending} onClick={() => void record()}><Mic size={19} /></button>
-          <button className="chat-send" aria-label="Send message" disabled={disabled || pending || !value.trim()} onClick={send}><Send size={18} /></button>
+          <button className="chat-icon composer-mic" data-show-voice={voiceEnabled && !value.trim() && !pending} aria-label="Record voice message"
+            title={voiceEnabled ? 'Record voice message' : 'Voice messages unavailable'}
+            disabled={!voiceEnabled || disabled || starting || pending} onClick={() => void record()}><Mic size={19} /></button>
+          <button className="chat-send composer-send" data-show-voice={voiceEnabled && !value.trim() && !pending}
+            aria-label="Send message" disabled={disabled || pending || !value.trim()}
+            onPointerDown={(event) => { if (document.activeElement === textRef.current) event.preventDefault(); }}
+            onClick={send}><Send size={18} /></button>
         </div>
       )}
-      <small className="composer-help">{pending ? 'Sending…' : photo ? 'Only room members can see your photo.' : 'Enter to send · Paste a photo to attach it'}</small>
+      <small className="composer-help" data-idle={!pending && !photo}>{pending ? 'Sending…' : photo ? 'Only room members can see your photo.' : 'Enter to send · Paste a photo to attach it'}</small>
       {showCamera && <ChatCamera onClose={() => setShowCamera(false)} sendPhoto={onFileSelect} disabled={disabled} />}
     </div>
   );
