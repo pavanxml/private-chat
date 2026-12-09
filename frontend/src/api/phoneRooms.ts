@@ -20,27 +20,14 @@ export function saveOwnerToken(token: string | null) {
 
 const authorization = (token: string) => ({ Authorization: `Bearer ${token}` });
 
-export async function requestRoomCode(phone: string) {
-  const { data } = await client.post<ApiResponse<{ challenge: string }>>(`${base}/verification/start`, { phone });
-  if (!data.data?.challenge) throw new Error('No verification code was issued. Try again.');
-  return data.data.challenge;
-}
-
-export async function verifyRoomCode(challenge: string, code: string) {
-  const { data } = await client.post<ApiResponse<{ token: string }>>(`${base}/verification/check`, { challenge, code });
-  if (!data.data?.token) throw new Error('Verify your mobile number again.');
-  return data.data.token;
+export async function requestOwnerRoomDeletion(phone: string, message: string) {
+  const { data } = await client.post<ApiResponse<never>>(`${base}/deletion-requests`, { phone, message });
+  return data.message ?? 'If a room matches this number, your request has been sent to the admin.';
 }
 
 export async function accessOwnerRoom(mode: 'setup' | 'login', phone: string, accessCode: string) {
   const { data } = await client.post<ApiResponse<{ token: string }>>(`${base}/account/${mode}`, { phone, accessCode });
   if (!data.data?.token) throw new Error('Could not open your room account.');
-  return data.data.token;
-}
-
-export async function recoverOwnerAccess(token: string, accessCode: string) {
-  const { data } = await client.post<ApiResponse<{ token: string }>>(`${base}/account/recover`, { accessCode }, { headers: authorization(token) });
-  if (!data.data?.token) throw new Error('Could not recover your room.');
   return data.data.token;
 }
 

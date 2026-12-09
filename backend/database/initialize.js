@@ -37,7 +37,11 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
         )
       ) AS media_ready,
       to_regclass('idx_chat_rooms_phone_owner') IS NOT NULL AS phone_rooms_ready,
-      to_regclass('phone_verifications') IS NOT NULL AS phone_verifications_ready,
+      to_regclass('room_deletion_requests') IS NOT NULL AS room_deletion_requests_ready,
+      EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('room_owner_accounts') AND attname = 'auth_id' AND NOT attisdropped
+      ) AS owner_auth_id_ready,
       to_regclass('room_owner_accounts') IS NOT NULL AS owner_accounts_ready,
       to_regclass('idx_room_owner_chat_access') IS NOT NULL AS owner_chat_access_ready,
       to_regclass('room_guest_profiles') IS NOT NULL AS room_guest_profiles_ready,
@@ -81,18 +85,18 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
           ON temporary_credentials(room_id) WHERE is_owner_access;
       `);
     }
-    if (!state.phone_verifications_ready) {
+    if (!state.owner_auth_id_ready) {
+      await client.query('ALTER TABLE room_owner_accounts ADD COLUMN IF NOT EXISTS auth_id UUID NOT NULL DEFAULT gen_random_uuid()');
+    }
+    if (!state.room_deletion_requests_ready) {
       await client.query(`
-        CREATE TABLE IF NOT EXISTS phone_verifications (
-          owner_phone_key CHAR(64) PRIMARY KEY,
-          challenge_id UUID NOT NULL,
-          code_hash TEXT NOT NULL,
-          expires_at TIMESTAMPTZ NOT NULL,
-          retry_at TIMESTAMPTZ NOT NULL,
-          attempts SMALLINT NOT NULL DEFAULT 0,
-          consumed BOOLEAN NOT NULL DEFAULT FALSE
+        CREATE TABLE IF NOT EXISTS room_deletion_requests (
+          id SERIAL PRIMARY KEY,
+          room_id INTEGER NOT NULL UNIQUE REFERENCES chat_rooms(id) ON DELETE CASCADE,
+          phone_number VARCHAR(16) NOT NULL,
+          message VARCHAR(500) NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
-        CREATE INDEX IF NOT EXISTS idx_phone_verifications_expiry ON phone_verifications(expires_at);
       `);
     }
 

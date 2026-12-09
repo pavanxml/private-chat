@@ -6,10 +6,11 @@ const { generatePassword } = require('../utils/generateId');
 const { AppError } = require('../middleware/errorHandler');
 
 const ownsRoom = (room) => `
-  (($2::text IS NOT NULL AND ${room}.owner_phone_key = $2)
+  ((${room}.owner_phone_key = $2 AND EXISTS (
+      SELECT 1 FROM room_owner_accounts WHERE owner_phone_key = $2 AND auth_id = $4))
    OR ($3::int IS NOT NULL AND ${room}.owner_phone_key IS NULL
        AND (${room}.created_by IS NULL OR ${room}.created_by = $3)))`;
-const owner = (req) => [req.roomOwnerKey ?? null, req.admin?.id ?? null];
+const owner = (req) => [req.roomOwnerKey ?? null, req.admin?.id ?? null, req.roomOwnerAuthId ?? null];
 
 async function generateCredentials(req, res, next) {
   try {
@@ -23,7 +24,7 @@ async function generateCredentials(req, res, next) {
          SELECT id, room_code, status FROM chat_rooms r WHERE id = $1 AND ${ownsRoom('r')} FOR SHARE
        ), invite AS (
          INSERT INTO temporary_credentials (room_id, password_hash, expires_at)
-         SELECT id, $4, $5 FROM room WHERE status = 'open' RETURNING id, expires_at, created_at
+         SELECT id, $5, $6 FROM room WHERE status = 'open' RETURNING id, expires_at, created_at
        )
        SELECT room.id AS room_id, room.room_code, invite.id, invite.expires_at, invite.created_at
        FROM room LEFT JOIN invite ON TRUE`,
@@ -93,7 +94,7 @@ async function changeCredential(req, res, next) {
     const { rows: [changed] } = await pool.query(
       `${action}
        WHERE c.id = $1 AND r.id = c.room_id AND NOT c.is_owner_access AND ${ownsRoom('r')}
-         AND ($4::int IS NULL OR r.id = $4)
+         AND ($5::int IS NULL OR r.id = $5)
        RETURNING c.id, c.room_id`, [credId, ...owner(req), id ?? null]
     );
     if (!changed) throw new AppError('Invite not found or managed by the room owner.', 404);

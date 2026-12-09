@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Hash, KeyRound, MessageCirclePlus, Smartphone, UserRound } from 'lucide-react';
+import { ChevronRight, Hash, KeyRound, LogOut, MessageCirclePlus, Smartphone, Trash2, UserRound } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { isAxiosError } from 'axios';
 import Button from '@/components/Button';
@@ -10,20 +10,20 @@ import { extractErrorMessage } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 import {
   accessOwnerRoom, createOwnerRoom, createRoomInvite, deleteOwnerRoom, getOwnerRoom, joinOwnerRoom, listRoomInvites,
-  readOwnerToken, recoverOwnerAccess, requestRoomCode, revokeRoomInvite, saveOwnerToken, verifyRoomCode,
+  readOwnerToken, requestOwnerRoomDeletion, revokeRoomInvite, saveOwnerToken,
 } from '@/api/phoneRooms';
 import type { ChatRoom, Credential, GeneratedCredential } from '@/types';
 
 export default function PhoneRoomsPage() {
   const [token, setToken] = useState(readOwnerToken);
   const [phone, setPhone] = useState('');
-  const [mode, setMode] = useState<'setup' | 'login' | 'recover'>('setup');
+  const [mode, setMode] = useState<'setup' | 'login'>('setup');
   const [accessCode, setAccessCode] = useState('');
   const [confirmCode, setConfirmCode] = useState('');
-  const [offerRecovery, setOfferRecovery] = useState(false);
-  const [smsCode, setSmsCode] = useState('');
-  const [challenge, setChallenge] = useState('');
-  const [recoveryToken, setRecoveryToken] = useState('');
+  const [showDeletionRequest, setShowDeletionRequest] = useState(false);
+  const [requestPhone, setRequestPhone] = useState('');
+  const [requestMessage, setRequestMessage] = useState('');
+  const [requestResult, setRequestResult] = useState('');
   const [roomName, setRoomName] = useState('');
   const [room, setRoom] = useState<ChatRoom | null>(null);
   const [invite, setInvite] = useState<GeneratedCredential | null>(null);
@@ -53,10 +53,6 @@ export default function PhoneRoomsPage() {
     setConfirmDelete(false);
     setAccessCode('');
     setConfirmCode('');
-    setSmsCode('');
-    setChallenge('');
-    setRecoveryToken('');
-    setOfferRecovery(false);
     setMode('login');
     setError('');
   }, []);
@@ -103,9 +99,6 @@ export default function PhoneRoomsPage() {
     setMode(next);
     setAccessCode('');
     setConfirmCode('');
-    setSmsCode('');
-    setChallenge('');
-    setRecoveryToken('');
     setError('');
   }
 
@@ -113,32 +106,33 @@ export default function PhoneRoomsPage() {
     saveOwnerToken(ownerToken);
     setAccessCode('');
     setConfirmCode('');
-    setRecoveryToken('');
     setCheckingRoom(true);
     setToken(ownerToken);
   }
 
   function submitAccess(event: FormEvent) {
     event.preventDefault();
-    if ((mode === 'setup' || recoveryToken) && accessCode !== confirmCode) {
+    if (mode === 'setup' && accessCode !== confirmCode) {
       setError('The access codes do not match.');
       return;
     }
     void perform(async () => {
-      if (mode === 'recover') {
-        if (recoveryToken) finishAccess(await recoverOwnerAccess(recoveryToken, accessCode));
-        else if (challenge) {
-          setRecoveryToken(await verifyRoomCode(challenge, smsCode));
-          setSmsCode('');
-        } else setChallenge(await requestRoomCode(phone));
-        return;
-      }
-      try {
-        finishAccess(await accessOwnerRoom(mode, phone, accessCode));
-      } catch (failure) {
-        if (mode === 'setup' && isAxiosError(failure) && failure.response?.status === 409) setOfferRecovery(true);
-        throw failure;
-      }
+      finishAccess(await accessOwnerRoom(mode, phone, accessCode));
+    });
+  }
+
+  function openDeletionRequest() {
+    setError('');
+    setRequestPhone(phone);
+    setRequestMessage('I forgot my access code. Please delete my old chat room.');
+    setRequestResult('');
+    setShowDeletionRequest(true);
+  }
+
+  function submitDeletionRequest(event: FormEvent) {
+    event.preventDefault();
+    void perform(async () => {
+      setRequestResult(await requestOwnerRoomDeletion(requestPhone, requestMessage));
     });
   }
 
@@ -204,45 +198,36 @@ export default function PhoneRoomsPage() {
     });
   }
 
-  const enteringAccessCode = mode !== 'recover' || Boolean(recoveryToken);
-  const settingCode = enteringAccessCode && mode !== 'login';
+  const settingCode = mode === 'setup';
   const activeInvites = invites.filter((item) => item.is_active && (!item.expires_at || Date.parse(item.expires_at) > Date.now()));
 
   return (
-    <SignInLayout backToGuest title={token ? 'My room' : mode === 'recover' ? 'Recover an older room' : mode === 'login' ? 'Open my room' : 'Set up my room'}
+    <SignInLayout backToGuest title={token ? 'My room' : settingCode ? 'Set up my room' : 'Open my room'}
       description={token ? 'Invite friends with a link and password. The app admin can view and moderate rooms.' :
-        mode === 'recover' ? 'Recover a room previously set up with SMS, then choose an access code.' :
-          mode === 'login' ? 'Enter your mobile number and the access code you set.' : 'Set a private access code for your mobile number.'}>
+        settingCode ? 'Set a private access code for your mobile number.' : 'Enter your mobile number and the access code you set.'}>
       {!token ? (
         <form className="sign-in-form" onSubmit={submitAccess}>
-          {!challenge && <SignInField icon={Smartphone} label="Mobile number with country code" name="phone" type="tel"
+          <SignInField icon={Smartphone} label="Mobile number with country code" name="phone" type="tel"
             autoComplete="tel" required placeholder="+91 …" maxLength={40} value={phone}
-            onChange={(event) => { setPhone(event.target.value); setOfferRecovery(false); }} />}
-          {enteringAccessCode ? (
-            <>
-              <SignInField icon={KeyRound} label="Access code" name="accessCode" type="password"
-                autoComplete={settingCode ? 'new-password' : 'current-password'} inputMode="numeric" pattern="[0-9]{6,12}"
-                placeholder="6–12 digits" minLength={6} maxLength={12} required value={accessCode}
-                onChange={(event) => setAccessCode(event.target.value.replace(/\D/g, ''))} />
-              {settingCode && <SignInField icon={KeyRound} label="Confirm access code" name="confirmCode" type="password"
-                autoComplete="new-password" inputMode="numeric" pattern="[0-9]{6,12}" minLength={6} maxLength={12} required value={confirmCode}
-                onChange={(event) => setConfirmCode(event.target.value.replace(/\D/g, ''))} />}
-            </>
-          ) : challenge && (
-            <SignInField icon={KeyRound} label="SMS code" name="code" type="text" autoComplete="one-time-code"
-              inputMode="numeric" pattern="[0-9]{4,10}" required maxLength={10} value={smsCode}
-              onChange={(event) => setSmsCode(event.target.value.replace(/\D/g, ''))} />
-          )}
-          <SignInError message={error} />
+            onChange={(event) => setPhone(event.target.value)} />
+          <SignInField icon={KeyRound} label="Access code" name="accessCode" type="password"
+            autoComplete={settingCode ? 'new-password' : 'current-password'} inputMode="numeric" pattern="[0-9]{6,12}"
+            placeholder="6–12 digits" minLength={6} maxLength={12} required value={accessCode}
+            onChange={(event) => setAccessCode(event.target.value.replace(/\D/g, ''))} />
+          {settingCode && <SignInField icon={KeyRound} label="Confirm access code" name="confirmCode" type="password"
+            autoComplete="new-password" inputMode="numeric" pattern="[0-9]{6,12}" minLength={6} maxLength={12} required value={confirmCode}
+            onChange={(event) => setConfirmCode(event.target.value.replace(/\D/g, ''))} />}
+          {!showDeletionRequest && <SignInError message={error} />}
           <Button type="submit" isLoading={busy}>
-            {mode === 'login' ? 'Open my room' : enteringAccessCode ? 'Set access code' : challenge ? 'Verify recovery code' : 'Send recovery code'}
+            {settingCode ? 'Set access code' : 'Open my room'}
           </Button>
           <div className="flex flex-wrap justify-center gap-2">
             <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => changeMode(mode === 'login' ? 'setup' : 'login')}>
               {mode === 'login' ? 'Set up my room' : 'Sign in with my code'}
             </Button>
-            {offerRecovery && mode !== 'recover' && <Button type="button" size="sm" variant="ghost" disabled={busy}
-              onClick={() => changeMode('recover')}>Recover an older room</Button>}
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={openDeletionRequest}>
+              Request room deletion
+            </Button>
           </div>
         </form>
       ) : (
@@ -273,13 +258,38 @@ export default function PhoneRoomsPage() {
                   <Button type="button" variant="secondary" disabled={busy} onClick={shareRoom}>Create invite</Button>
                 </div>
               )}
-              <Button type="button" variant="ghost" disabled={busy} onClick={manageInvites}>Manage invites</Button>
-              <Button type="button" variant="ghost" className="owner-delete-action" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete room</Button>
+              <div className="owner-room-actions">
+                <Button type="button" variant="ghost" className="owner-room-action" disabled={busy} onClick={manageInvites}>
+                  <KeyRound size={17} aria-hidden="true" /><span>Manage invites</span><ChevronRight size={15} aria-hidden="true" />
+                </Button>
+                <Button type="button" variant="ghost" className="owner-room-action owner-delete-action" disabled={busy}
+                  onClick={() => { setError(''); setConfirmDelete(true); }}>
+                  <Trash2 size={17} aria-hidden="true" /><span>Delete room</span><ChevronRight size={15} aria-hidden="true" />
+                </Button>
+              </div>
             </>
           )}
-          <Button type="button" variant="ghost" disabled={busy || checkingRoom} onClick={signOut}>Sign out of room management</Button>
+          <Button type="button" variant="ghost" className="owner-room-action" disabled={busy || checkingRoom} onClick={signOut}>
+            <LogOut size={17} aria-hidden="true" /><span>Sign out of room management</span>
+          </Button>
         </div>
       )}
+      <Modal isOpen={showDeletionRequest} title="Request room deletion" onClose={() => { if (!busy) { setShowDeletionRequest(false); setError(''); } }}>
+        {requestResult ? <p role="status" className="text-sm">{requestResult}</p> : (
+          <form className="sign-in-form" onSubmit={submitDeletionRequest}>
+            <p className="text-sm text-[color:var(--muted)]">The admin will receive your mobile number and message for review. Deletion requires admin approval.</p>
+            <SignInField icon={Smartphone} label="Mobile number with country code" name="requestPhone" type="tel"
+              autoComplete="tel" required maxLength={40} value={requestPhone} onChange={(event) => setRequestPhone(event.target.value)} />
+            <label className="sign-in-field text-sm font-medium">
+              Message to the admin
+              <textarea className="min-h-24 rounded-lg border border-[var(--outline)] bg-[var(--surface)] p-2"
+                required maxLength={500} value={requestMessage} onChange={(event) => setRequestMessage(event.target.value)} />
+            </label>
+            <SignInError message={error} />
+            <Button type="submit" isLoading={busy} disabled={!requestMessage.trim()}>Send request</Button>
+          </form>
+        )}
+      </Modal>
       <CredentialResultModal credential={showInvite ? invite : null} onClose={() => setShowInvite(false)} />
       <Modal isOpen={showJoin && !!room} title="Open your chat" onClose={() => { if (!busy) setShowJoin(false); }}>
         <form className="sign-in-form" onSubmit={enterRoom}>

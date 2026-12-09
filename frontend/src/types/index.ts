@@ -5,6 +5,13 @@ export interface AdminInfo {
   username: string;
 }
 
+export interface RoomDeletionRequest {
+  id: number;
+  phone_number: string;
+  message: string;
+  created_at: string;
+}
+
 export interface ChatRoom {
   id: number;
   room_code: string;
@@ -13,6 +20,7 @@ export interface ChatRoom {
   created_at: string;
   closed_at: string | null;
   owner_managed?: boolean;
+  deletion_request?: RoomDeletionRequest | null;
   online_count?: number;
   credential_count?: number;
 }

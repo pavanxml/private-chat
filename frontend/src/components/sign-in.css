@@ -168,5 +168,21 @@ html:has(.sign-in)::-webkit-scrollbar { display: none; }
 .owner-room-summary strong { overflow-wrap: anywhere; }
 .owner-room-summary span { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
 
-.sign-in-card .owner-delete-action { color: #982b3a; }
-.sign-in-card .owner-delete-action:hover { background: #fce7ec; }
+.owner-room-actions { display: grid; gap: 7px; }
+.sign-in-card .owner-room-action {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  width: 100%;
+  min-height: 43px;
+  gap: 9px;
+  padding: 8px 12px;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  background: var(--surface);
+  color: #164b3f;
+  text-align: left;
+  font-weight: 650;
+}
+.sign-in-card .owner-room-action:hover:not(:disabled) { background: var(--accent-soft); border-color: #85b7a7; }
+.sign-in-card .owner-delete-action { color: #982b3a; border-color: #e4b8bf; background: #fff7f8; }
+.sign-in-card .owner-delete-action:hover:not(:disabled) { background: #fce7ec; border-color: #d18d9b; }

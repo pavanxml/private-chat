@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { createHash } = require('crypto');
 const env = require('../config/env');
+const pool = require('../config/db');
 
 const guestSessionId = (token) => createHash('sha256').update(token).digest('hex');
 
@@ -58,18 +59,27 @@ function requireGuest(req, res, next) {
   }
 }
 
-function requireRoomOwner(req, res, next) {
+async function requireRoomOwner(req, res, next) {
+  const unauthorized = () => res.status(401).json({ success: false, message: 'Sign in with your room access code to continue.' });
+  let payload;
   try {
-    const payload = jwt.verify(extractToken(req), env.JWT_SECRET);
-    if (['room_owner', 'room_owner_setup'].includes(payload.role) && /^[a-f0-9]{64}$/.test(payload.sub)) {
-      req.roomOwnerKey = payload.sub;
-      req.roomOwnerHasAccessCode = payload.role === 'room_owner' && payload.accessCode === true;
-      return next();
-    }
+    payload = jwt.verify(extractToken(req), env.JWT_SECRET);
   } catch {
-    // Missing and expired owner sessions use the same sign-in flow.
+    return unauthorized();
   }
-  return res.status(401).json({ success: false, message: 'Sign in with your room access code to continue.' });
+  if (payload.role !== 'room_owner' || !/^[a-f0-9]{64}$/.test(payload.sub) ||
+      !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(payload.authId)) return unauthorized();
+  try {
+    const { rowCount } = await pool.query(
+      'SELECT 1 FROM room_owner_accounts WHERE owner_phone_key = $1 AND auth_id = $2', [payload.sub, payload.authId]
+    );
+    if (!rowCount) return unauthorized();
+    req.roomOwnerKey = payload.sub;
+    req.roomOwnerAuthId = payload.authId;
+    return next();
+  } catch (error) {
+    return next(error);
+  }
 }
 
 module.exports = { requireAdmin, requireGuest, requireRoomOwner, extractToken, guestSessionId };

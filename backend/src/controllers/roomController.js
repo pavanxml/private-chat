@@ -38,16 +38,20 @@ async function listRooms(req, res, next) {
     const result = await pool.query(
       `SELECT r.id, r.room_code, r.name, r.status, r.created_at, r.closed_at,
               (r.owner_phone_key IS NOT NULL OR (r.created_by IS NOT NULL AND r.created_by <> $1)) AS owner_managed,
+              CASE WHEN d.id IS NOT NULL THEN json_build_object(
+                'id', d.id, 'phone_number', d.phone_number, 'message', d.message, 'created_at', d.created_at
+              ) END AS deletion_request,
               COUNT(DISTINCT au.id) AS online_count,
               COUNT(DISTINCT tc.id) AS credential_count
        FROM chat_rooms r
        LEFT JOIN active_users au ON au.room_id = r.id
        LEFT JOIN temporary_credentials tc ON tc.room_id = r.id AND tc.is_active AND NOT tc.is_owner_access
          AND (tc.expires_at IS NULL OR tc.expires_at > NOW())
-       GROUP BY r.id
+       LEFT JOIN room_deletion_requests d ON d.room_id = r.id
+       GROUP BY r.id, d.id
        ORDER BY r.created_at DESC`, [req.admin.id]
     );
-    return res.json({ success: true, data: result.rows });
+    return res.set('Cache-Control', 'private, no-store').json({ success: true, data: result.rows });
   } catch (err) {
     return next(err);
   }
@@ -131,6 +135,58 @@ async function clearMessages(req, res, next) {
   }
 }
 
+async function approveDeletionRequest(req, res, next) {
+  if (req.body?.confirmed !== true) return next(new AppError('Confirm the deletion before approving this request.', 400));
+
+  const { requestId } = req.params;
+  const missing = new AppError('This deletion request is no longer pending.', 404);
+  let client;
+  let roomId;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const { rows: [request] } = await client.query(
+      `SELECT r.id, r.owner_phone_key FROM room_deletion_requests d
+       JOIN chat_rooms r ON r.id = d.room_id WHERE d.id = $1`, [requestId]
+    );
+    if (!request?.owner_phone_key) throw missing;
+
+    // Lock the account before the room, as room creation does.
+    await client.query('SELECT 1 FROM room_owner_accounts WHERE owner_phone_key = $1 FOR UPDATE', [request.owner_phone_key]);
+    const { rowCount: roomCount } = await client.query(
+      'SELECT 1 FROM chat_rooms WHERE id = $1 AND owner_phone_key = $2 FOR UPDATE', [request.id, request.owner_phone_key]
+    );
+    if (!roomCount) throw missing;
+
+    const { rowCount: requestCount } = await client.query(
+      'DELETE FROM room_deletion_requests WHERE id = $1 AND room_id = $2', [requestId, request.id]
+    );
+    if (!requestCount) throw missing;
+    await client.query('DELETE FROM chat_rooms WHERE id = $1', [request.id]);
+    await client.query('DELETE FROM room_owner_accounts WHERE owner_phone_key = $1', [request.owner_phone_key]);
+    await client.query('COMMIT');
+    roomId = request.id;
+  } catch (error) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
+    return next(error);
+  } finally {
+    client?.release();
+  }
+
+  req.app.get('socketBridge')?.broadcastRoomClosed(roomId);
+  return res.json({ success: true, message: 'Room deleted. This number can set a new access code.' });
+}
+
+async function dismissDeletionRequest(req, res, next) {
+  try {
+    const { rowCount } = await pool.query('DELETE FROM room_deletion_requests WHERE id = $1', [req.params.requestId]);
+    if (!rowCount) throw new AppError('This deletion request is no longer pending.', 404);
+    return res.json({ success: true, message: 'Deletion request dismissed.' });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
   createRoom,
   listRooms,
@@ -139,4 +195,6 @@ module.exports = {
   reopenRoom,
   deleteRoom,
   clearMessages,
+  approveDeletionRequest,
+  dismissDeletionRequest,
 };

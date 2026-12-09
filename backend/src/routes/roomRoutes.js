@@ -1,5 +1,5 @@
 const express = require('express');
-const { body } = require('express-validator');
+const { body, param } = require('express-validator');
 const validate = require('../middleware/validate');
 const { requireAdmin } = require('../middleware/auth');
 const roomController = require('../controllers/roomController');
@@ -21,6 +21,9 @@ router.post(
 );
 
 router.get('/', roomController.listRooms);
+const deletionRequestId = [param('requestId').isInt({ min: 1, max: 2147483647 }), validate];
+router.post('/deletion-requests/:requestId/approve', deletionRequestId, roomController.approveDeletionRequest);
+router.delete('/deletion-requests/:requestId', deletionRequestId, roomController.dismissDeletionRequest);
 router.get('/:id', roomController.getRoom);
 router.patch('/:id/close', roomController.closeRoom);
 router.patch('/:id/reopen', roomController.reopenRoom);
