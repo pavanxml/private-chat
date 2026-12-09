@@ -1,5 +1,5 @@
 import client from './client';
-import type { ApiResponse, ChatRoom, Credential, GeneratedCredential, ChatMessage, OnlineUser } from '@/types';
+import type { ApiResponse, ChatRoom, RoomDeletionRequest, Credential, GeneratedCredential, ChatMessage, OnlineUser } from '@/types';
 
 export async function createRoom(name: string) {
   const res = await client.post<ApiResponse<ChatRoom>>('/rooms', { name });
@@ -28,6 +28,16 @@ export async function reopenRoom(id: number) {
 
 export async function deleteRoom(id: number) {
   await client.delete(`/rooms/${id}`);
+}
+
+export async function findRoomByMobile(phone: string) {
+  const { data } = await client.post<ApiResponse<ChatRoom | null>>('/rooms/lookup-by-mobile', { phone });
+  return data.data ?? null;
+}
+
+export async function listRoomDeletionRequests(signal?: AbortSignal) {
+  const { data } = await client.get<ApiResponse<RoomDeletionRequest[]>>('/rooms/deletion-requests', { signal });
+  return data.data ?? [];
 }
 
 export async function approveRoomDeletion(requestId: number) {

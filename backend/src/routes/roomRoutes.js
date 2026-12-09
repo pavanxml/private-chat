@@ -21,6 +21,8 @@ router.post(
 );
 
 router.get('/', roomController.listRooms);
+router.post('/lookup-by-mobile', roomController.findRoomByOwnerPhone);
+router.get('/deletion-requests', roomController.listDeletionRequests);
 const deletionRequestId = [param('requestId').isInt({ min: 1, max: 2147483647 }), validate];
 router.post('/deletion-requests/:requestId/approve', deletionRequestId, roomController.approveDeletionRequest);
 router.delete('/deletion-requests/:requestId', deletionRequestId, roomController.dismissDeletionRequest);

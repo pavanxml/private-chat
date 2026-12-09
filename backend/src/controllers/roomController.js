@@ -1,6 +1,7 @@
 const pool = require('../config/db');
 const { generateRoomCode } = require('../utils/generateId');
 const { AppError } = require('../middleware/errorHandler');
+const { identifyOwnerPhone } = require('../utils/phoneNumber');
 
 /** POST /api/rooms — Admin creates a new chat room. */
 async function createRoom(req, res, next) {
@@ -135,6 +136,34 @@ async function clearMessages(req, res, next) {
   }
 }
 
+async function findRoomByOwnerPhone(req, res, next) {
+  try {
+    const { key } = await identifyOwnerPhone(req.body?.phone);
+    const { rows: [room] } = await pool.query(
+      'SELECT id, room_code, name, status, created_at FROM chat_rooms WHERE owner_phone_key = $1', [key]
+    );
+    return res.set('Cache-Control', 'private, no-store').json({ success: true, data: room ?? null });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function listDeletionRequests(req, res, next) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT d.id, d.phone_number, d.message, d.created_at,
+              CASE WHEN r.id IS NOT NULL THEN json_build_object(
+                'id', r.id, 'name', r.name, 'room_code', r.room_code, 'status', r.status
+              ) END AS room
+       FROM room_deletion_requests d LEFT JOIN chat_rooms r ON r.id = d.room_id
+       ORDER BY d.created_at DESC, d.id DESC`
+    );
+    return res.set('Cache-Control', 'private, no-store').json({ success: true, data: rows });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function approveDeletionRequest(req, res, next) {
   if (req.body?.confirmed !== true) return next(new AppError('Confirm the deletion before approving this request.', 400));
 
@@ -146,10 +175,10 @@ async function approveDeletionRequest(req, res, next) {
     client = await pool.connect();
     await client.query('BEGIN');
     const { rows: [request] } = await client.query(
-      `SELECT r.id, r.owner_phone_key FROM room_deletion_requests d
-       JOIN chat_rooms r ON r.id = d.room_id WHERE d.id = $1`, [requestId]
+      `SELECT d.room_id AS id, d.owner_phone_key FROM room_deletion_requests d WHERE d.id = $1`, [requestId]
     );
-    if (!request?.owner_phone_key) throw missing;
+    if (!request) throw missing;
+    if (!request.id) throw new AppError('This request does not match a room.', 409);
 
     // Lock the account before the room, as room creation does.
     await client.query('SELECT 1 FROM room_owner_accounts WHERE owner_phone_key = $1 FOR UPDATE', [request.owner_phone_key]);
@@ -195,6 +224,8 @@ module.exports = {
   reopenRoom,
   deleteRoom,
   clearMessages,
+  findRoomByOwnerPhone,
+  listDeletionRequests,
   approveDeletionRequest,
   dismissDeletionRequest,
 };

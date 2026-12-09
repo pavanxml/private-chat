@@ -38,6 +38,7 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
       ) AS media_ready,
       to_regclass('idx_chat_rooms_phone_owner') IS NOT NULL AS phone_rooms_ready,
       to_regclass('room_deletion_requests') IS NOT NULL AS room_deletion_requests_ready,
+      to_regclass('idx_room_deletion_requests_phone_key') IS NOT NULL AS deletion_request_phone_key_ready,
       EXISTS (
         SELECT 1 FROM pg_attribute
         WHERE attrelid = to_regclass('room_owner_accounts') AND attname = 'auth_id' AND NOT attisdropped
@@ -97,6 +98,18 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
           message VARCHAR(500) NOT NULL,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+      `);
+    }
+
+    if (!state.deletion_request_phone_key_ready) {
+      await client.query(`
+        ALTER TABLE room_deletion_requests ADD COLUMN IF NOT EXISTS owner_phone_key CHAR(64);
+        UPDATE room_deletion_requests d SET owner_phone_key = r.owner_phone_key
+        FROM chat_rooms r WHERE r.id = d.room_id AND d.owner_phone_key IS NULL;
+        ALTER TABLE room_deletion_requests ALTER COLUMN owner_phone_key SET NOT NULL,
+          ALTER COLUMN room_id DROP NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_room_deletion_requests_phone_key
+          ON room_deletion_requests(owner_phone_key);
       `);
     }
 

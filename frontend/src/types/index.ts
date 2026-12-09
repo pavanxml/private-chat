@@ -10,6 +10,7 @@ export interface RoomDeletionRequest {
   phone_number: string;
   message: string;
   created_at: string;
+  room: Pick<ChatRoom, 'id' | 'name' | 'room_code' | 'status'> | null;
 }
 
 export interface ChatRoom {
@@ -20,7 +21,6 @@ export interface ChatRoom {
   created_at: string;
   closed_at: string | null;
   owner_managed?: boolean;
-  deletion_request?: RoomDeletionRequest | null;
   online_count?: number;
   credential_count?: number;
 }

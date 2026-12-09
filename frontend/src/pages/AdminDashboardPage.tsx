@@ -177,7 +177,7 @@ export default function AdminDashboardPage() {
       </header>
 
       <main className="mx-auto max-w-screen-2xl px-4 py-7 sm:px-8">
-        <RoomDeletionRequests rooms={rooms} onResolved={loadRooms} />
+        <RoomDeletionRequests onResolved={loadRooms} onViewChat={setHistoryRoom} />
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--outline)] pb-5">
           <div>
             <h2 className="text-2xl font-semibold tracking-tight">Chat rooms</h2>

@@ -22,7 +22,7 @@ const authorization = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 export async function requestOwnerRoomDeletion(phone: string, message: string) {
   const { data } = await client.post<ApiResponse<never>>(`${base}/deletion-requests`, { phone, message });
-  return data.message ?? 'If a room matches this number, your request has been sent to the admin.';
+  return data.message ?? 'Your request has been sent to the admin for review.';
 }
 
 export async function accessOwnerRoom(mode: 'setup' | 'login', phone: string, accessCode: string) {

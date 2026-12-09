@@ -2,7 +2,6 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-const { createHmac } = require('node:crypto');
 const { body, param } = require('express-validator');
 const pool = require('../config/db');
 const env = require('../config/env');
@@ -13,7 +12,7 @@ const { generateRoomCode } = require('../utils/generateId');
 const { generateCredentials, listCredentials, changeCredential } = require('../controllers/credentialController');
 const { startGuestSession } = require('../controllers/authController');
 const { normalizeDisplayName, displayNameError } = require('../utils/displayName');
-const { normalizePhone } = require('../utils/phoneNumber');
+const { identifyOwnerPhone } = require('../utils/phoneNumber');
 
 const router = express.Router();
 const verificationWindow = 15 * 60 * 1000;
@@ -33,9 +32,9 @@ const phoneLimit = limit(6, 'Too many attempts for this mobile number. Try again
 const codeMismatch = 'The mobile number or access code is incorrect.';
 
 const readAccessPhone = run(async (req, _res, next) => {
-  req.phoneNumber = normalizePhone(req.body?.phone);
-  const { rows: [secret] } = await pool.query("SELECT value FROM settings WHERE key = 'room_owner_code_secret'");
-  req.phoneKey = createHmac('sha256', secret.value).update(req.phoneNumber).digest('hex');
+  const { number, key } = await identifyOwnerPhone(req.body?.phone);
+  req.phoneNumber = number;
+  req.phoneKey = key;
   next();
 });
 
@@ -76,13 +75,19 @@ router.post('/deletion-requests',
   validate,
   run(async (req, res) => {
     await pool.query(
-      `INSERT INTO room_deletion_requests (room_id, phone_number, message)
-       SELECT id, $2, $3 FROM chat_rooms WHERE owner_phone_key = $1 FOR KEY SHARE
-       ON CONFLICT (room_id) DO NOTHING`, [req.phoneKey, req.phoneNumber, req.body.message]
+      `WITH matching_room AS (
+         SELECT id FROM chat_rooms WHERE owner_phone_key = $1 FOR KEY SHARE
+       )
+       INSERT INTO room_deletion_requests (room_id, owner_phone_key, phone_number, message)
+       VALUES ((SELECT id FROM matching_room), $1, $2, $3)
+       ON CONFLICT (owner_phone_key) DO UPDATE SET
+         id = EXCLUDED.id, room_id = EXCLUDED.room_id, message = EXCLUDED.message, created_at = EXCLUDED.created_at
+       WHERE (room_deletion_requests.room_id, room_deletion_requests.message)
+         IS DISTINCT FROM (EXCLUDED.room_id, EXCLUDED.message)`, [req.phoneKey, req.phoneNumber, req.body.message]
     );
     res.set('Cache-Control', 'no-store').status(202).json({
       success: true,
-      message: 'If a room matches this number, your request has been sent to the admin.',
+      message: 'Your request has been sent to the admin for review.',
     });
   })
 );
