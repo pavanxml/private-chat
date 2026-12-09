@@ -12,6 +12,7 @@ interface Props {
   senderOnline: boolean;
   roomId: number;
   privateAttachments: boolean;
+  asAdmin?: boolean;
   onAction?: (action: MessageAction) => void;
   onCopy?: () => void;
 }
@@ -69,7 +70,7 @@ function MessageOptions({ own, editable, onCopy, onAction }: {
   );
 }
 
-export default function MessageBubble({ message, own, grouped, senderOnline, roomId, privateAttachments, onAction, onCopy }: Props) {
+export default function MessageBubble({ message, own, grouped, senderOnline, roomId, privateAttachments, asAdmin, onAction, onCopy }: Props) {
   if (message.message_type === 'system') return <p className="chat-system">{message.content}</p>;
   return (
     <div className={`message-row ${own ? 'message-own' : ''} ${grouped ? 'message-grouped' : ''}`}>
@@ -92,9 +93,9 @@ export default function MessageBubble({ message, own, grouped, senderOnline, roo
           )}
           <div className={`message-bubble ${message.deleted_at ? 'message-deleted' : message.message_type === 'text' && emojiOnly.test(message.content) ? 'emoji-message' : ''}`}>
             {message.deleted_at ? <p>Message deleted</p> :
-              message.message_type === 'voice' ? <VoiceMessage roomId={roomId} id={message.id} /> :
+              message.message_type === 'voice' ? <VoiceMessage roomId={roomId} id={message.id} asAdmin={asAdmin} /> :
                 (message.message_type === 'image' || message.message_type === 'file') && message.file_url ?
-                  <ChatAttachment message={message} roomId={roomId} privateAttachments={privateAttachments} /> : <p>{message.content}</p>}
+                  <ChatAttachment message={message} roomId={roomId} privateAttachments={privateAttachments} asAdmin={asAdmin} /> : <p>{message.content}</p>}
           </div>
         </div>
         <div className="message-time">

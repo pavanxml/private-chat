@@ -12,6 +12,7 @@ interface RoomCardProps {
   onClearHistory: (room: ChatRoom) => void;
   onDelete: (room: ChatRoom) => void;
   onManage: (room: ChatRoom) => void;
+  onViewChat: (room: ChatRoom) => void;
 }
 
 export default function RoomCard({
@@ -22,6 +23,7 @@ export default function RoomCard({
   onClearHistory,
   onDelete,
   onManage,
+  onViewChat,
 }: RoomCardProps) {
   const isOpen = room.status === 'open';
 
@@ -31,7 +33,10 @@ export default function RoomCard({
         <span className="room-hash shrink-0"><MessageCircle size={20} aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">
           <h3 className="truncate font-semibold" title={room.name}>{room.name}</h3>
-          <code className="text-xs tracking-wide text-[color:var(--muted)]">{room.room_code}</code>
+          <div className="flex flex-wrap items-center gap-x-2 text-xs text-[color:var(--muted)]">
+            <code className="tracking-wide">{room.room_code}</code>
+            {room.owner_managed && <span>Owner-managed</span>}
+          </div>
         </div>
         <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${isOpen
           ? 'bg-[var(--accent-soft)] text-[color:var(--accent-ink)]'
@@ -47,8 +52,11 @@ export default function RoomCard({
       </div>
 
       <div className="mt-auto flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => onGenerateCredentials(room)} disabled={!isOpen}>
+        {!room.owner_managed && <Button size="sm" onClick={() => onGenerateCredentials(room)} disabled={!isOpen}>
           <KeyRound size={15} aria-hidden="true" /> Create invite
+        </Button>}
+        <Button size="sm" variant="secondary" onClick={() => onViewChat(room)}>
+          <MessageCircle size={15} aria-hidden="true" /> View chat
         </Button>
         <Button size="sm" variant="secondary" onClick={() => onManage(room)}>
           <Settings2 size={15} aria-hidden="true" /> Manage room

@@ -6,7 +6,7 @@ async function getAttachment(req, res, next) {
   try {
     const { rows } = await pool.query(
       'SELECT file_url FROM messages WHERE id = $1 AND room_id = $2 AND message_type IN (\'image\', \'file\')',
-      [req.params.messageId, req.guest.roomId]
+      [req.params.messageId, req.params.id]
     );
     const relative = rows[0]?.file_url;
     if (!relative || !/^\/uploads\/[a-f0-9]{16}(?:\.[a-z0-9]{1,10})?$/i.test(relative)) {

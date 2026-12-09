@@ -58,8 +58,8 @@ function SharedPhoto({ url, name }: { url: string; name: string }) {
   </>;
 }
 
-export default function ChatAttachment({ roomId, message, privateAttachments }: {
-  roomId: number; message: ChatMessage; privateAttachments: boolean;
+export default function ChatAttachment({ roomId, message, privateAttachments, asAdmin }: {
+  roomId: number; message: ChatMessage; privateAttachments: boolean; asAdmin?: boolean;
 }) {
   const image = message.message_type === 'image';
   const [requested, setRequested] = useState(image);
@@ -71,7 +71,8 @@ export default function ChatAttachment({ roomId, message, privateAttachments }: 
     if (!privateAttachments || !requested) return;
     const controller = new AbortController();
     let url = '';
-    void client.get<Blob>(`/guest/rooms/${roomId}/attachment/${message.id}`, { responseType: 'blob', signal: controller.signal })
+    const base = asAdmin ? '/rooms' : '/guest/rooms';
+    void client.get<Blob>(`${base}/${roomId}/attachment/${message.id}`, { responseType: 'blob', signal: controller.signal })
       .then(({ data }) => {
         if (controller.signal.aborted) return;
         url = URL.createObjectURL(data);
@@ -85,7 +86,7 @@ export default function ChatAttachment({ roomId, message, privateAttachments }: 
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [privateAttachments, requested, message.id, roomId]);
+  }, [asAdmin, privateAttachments, requested, message.id, roomId]);
 
   const publicUrl = message.file_url?.startsWith('/uploads/') ? (import.meta.env.VITE_API_URL || '') + message.file_url : '';
   const url = privateAttachments ? source : publicUrl;

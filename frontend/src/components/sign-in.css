@@ -56,6 +56,16 @@ html:has(.sign-in)::-webkit-scrollbar { display: none; }
 .sign-in-bubble-back { width: 63%; height: 63%; left: 12%; top: 16%; fill: #f2fffa; color: #f2fffa; transform: rotate(-9deg); }
 .sign-in-bubble-front { width: 51%; height: 51%; right: 10%; bottom: 11%; fill: #78eecb; color: #005f49; transform: scaleX(-1) rotate(-4deg); }
 .sign-in-card {
+  --surface: #f5fcfa;
+  --panel: #eef8f5;
+  --outline: #bed7cd;
+  --text: var(--login-dark);
+  --muted: #355c52;
+  --accent: var(--login-accent);
+  --accent-strong: #005443;
+  --accent-ink: #005642;
+  --accent-soft: #d9efe6;
+  --action-text: #fff;
   color-scheme: light;
   width: min(100%, 440px);
   padding: clamp(17px, 3.7dvh, 30px) clamp(18px, 6vw, 36px);
@@ -157,3 +167,6 @@ html:has(.sign-in)::-webkit-scrollbar { display: none; }
 }
 .owner-room-summary strong { overflow-wrap: anywhere; }
 .owner-room-summary span { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+
+.sign-in-card .owner-delete-action { color: #982b3a; }
+.sign-in-card .owner-delete-action:hover { background: #fce7ec; }

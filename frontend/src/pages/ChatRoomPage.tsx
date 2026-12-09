@@ -68,7 +68,7 @@ function Room({ session }: { session: Guest }) {
   const nearEndRef = useRef(true);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const leave = useCallback(() => { logout(); navigate('/'); }, [logout, navigate]);
+  const leave = useCallback(() => { logout(); navigate(session.ownerAccess ? '/my-room' : '/'); }, [logout, navigate, session.ownerAccess]);
   const error = useCallback((reason: unknown) => showToast(extractErrorMessage(reason), 'error'), [showToast]);
   const reportCallError = useCallback((message: string) => showToast(message, 'error'), [showToast]);
   const removed = useCallback((message: string) => { showToast(message, 'error'); leave(); }, [leave, showToast]);

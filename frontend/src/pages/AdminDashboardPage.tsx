@@ -8,6 +8,7 @@ import ThemeToggle from '@/components/ThemeToggle';
 import RoomCard from '@/components/RoomCard';
 import CredentialResultModal from '@/components/CredentialResultModal';
 import ManageRoomModal from '@/components/ManageRoomModal';
+import RoomHistoryModal from '@/components/RoomHistoryModal';
 import { useToast } from '@/components/Toast';
 import { useAuth } from '@/context/AuthContext';
 import { extractErrorMessage } from '@/api/client';
@@ -35,6 +36,7 @@ export default function AdminDashboardPage() {
   const [generatedCredential, setGeneratedCredential] = useState<GeneratedCredential | null>(null);
 
   const [manageRoom, setManageRoom] = useState<ChatRoom | null>(null);
+  const [historyRoom, setHistoryRoom] = useState<ChatRoom | null>(null);
   const [confirmDeleteRoom, setConfirmDeleteRoom] = useState<ChatRoom | null>(null);
   const [confirmClearRoom, setConfirmClearRoom] = useState<ChatRoom | null>(null);
   const [submittingRoomAction, setSubmittingRoomAction] = useState(false);
@@ -204,6 +206,7 @@ export default function AdminDashboardPage() {
               onClearHistory={setConfirmClearRoom}
               onDelete={setConfirmDeleteRoom}
               onManage={setManageRoom}
+              onViewChat={setHistoryRoom}
             />
           ))}
         </div>
@@ -252,6 +255,7 @@ export default function AdminDashboardPage() {
       <CredentialResultModal credential={generatedCredential} onClose={() => setGeneratedCredential(null)} />
 
       <ManageRoomModal room={manageRoom} onClose={() => setManageRoom(null)} />
+      {historyRoom && <RoomHistoryModal key={historyRoom.id} room={historyRoom} onClose={() => setHistoryRoom(null)} />}
 
       <Modal isOpen={!!confirmClearRoom} title="Clear chat history?"
         onClose={() => { if (!submittingRoomAction) setConfirmClearRoom(null); }}

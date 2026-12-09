@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AudioLines, Play } from 'lucide-react';
 import client from '@/api/client';
 
-export default function VoiceMessage({ roomId, id }: { roomId: number; id: number }) {
+export default function VoiceMessage({ roomId, id, asAdmin }: { roomId: number; id: number; asAdmin?: boolean }) {
   const [requested, setRequested] = useState(false);
   const [source, setSource] = useState('');
   const [error, setError] = useState(false);
@@ -11,7 +11,8 @@ export default function VoiceMessage({ roomId, id }: { roomId: number; id: numbe
     if (!requested) return;
     const controller = new AbortController();
     let url = '';
-    void client.get<Blob>(`/guest/rooms/${roomId}/voice/${id}`, { responseType: 'blob', signal: controller.signal })
+    const base = asAdmin ? '/rooms' : '/guest/rooms';
+    void client.get<Blob>(`${base}/${roomId}/voice/${id}`, { responseType: 'blob', signal: controller.signal })
       .then(({ data }) => {
         if (controller.signal.aborted) return;
         url = URL.createObjectURL(data);
@@ -27,7 +28,7 @@ export default function VoiceMessage({ roomId, id }: { roomId: number; id: numbe
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id, requested, roomId]);
+  }, [asAdmin, id, requested, roomId]);
 
   if (source) return <audio className="voice-player" controls autoPlay src={source} aria-label="Voice message" />;
   return (

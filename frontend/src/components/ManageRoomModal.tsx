@@ -115,7 +115,7 @@ export default function ManageRoomModal({ room, onClose }: ManageRoomModalProps)
                     {format(new Date(c.created_at), 'MMM d, h:mm a')}
                   </p>
                 </div>
-                <div className="flex shrink-0 gap-2">
+                {!room.owner_managed && <div className="flex shrink-0 gap-2">
                   {c.is_active !== false && (
                     <button
                       onClick={() => handleRevoke(c.id)}
@@ -130,7 +130,7 @@ export default function ManageRoomModal({ room, onClose }: ManageRoomModalProps)
                   >
                     Delete
                   </button>
-                </div>
+                </div>}
               </div>
             ))}
           </div>

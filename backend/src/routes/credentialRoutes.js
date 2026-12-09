@@ -6,7 +6,7 @@ const router = express.Router();
 
 router.use(requireAdmin);
 
-router.patch('/:credId/revoke', credentialController.revokeCredential);
-router.delete('/:credId', credentialController.deleteCredential);
+router.patch('/:credId/revoke', credentialController.changeCredential);
+router.delete('/:credId', credentialController.changeCredential);
 
 module.exports = router;

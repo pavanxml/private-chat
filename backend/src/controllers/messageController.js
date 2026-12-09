@@ -43,7 +43,7 @@ async function getRoomMessages(req, res, next) {
     query += ` ORDER BY id DESC LIMIT $${params.length}`;
 
     const result = await pool.query(query, params);
-    return res.json({ success: true, data: result.rows.reverse() });
+    return res.set('Cache-Control', 'private, no-store').json({ success: true, data: result.rows.reverse() });
   } catch (err) {
     return next(err);
   }

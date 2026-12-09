@@ -74,7 +74,7 @@ async function roomLogin(req, res, next) {
     if (!displayName) throw new AppError(displayNameError, 400);
 
     const roomResult = await pool.query(
-      'SELECT id, room_code, name, status FROM chat_rooms WHERE room_code = $1',
+      'SELECT id, room_code, name, status FROM chat_rooms WHERE room_code = $1 AND owner_phone_key IS NULL',
       [roomCode.toUpperCase()]
     );
 
@@ -91,7 +91,7 @@ async function roomLogin(req, res, next) {
     const credResult = await pool.query(
       `SELECT id, username, password_hash, is_active, expires_at
        FROM temporary_credentials
-       WHERE room_id = $1 AND username = $2`,
+       WHERE room_id = $1 AND username = $2 AND NOT is_owner_access`,
       [room.id, username]
     );
 
@@ -140,7 +140,7 @@ async function joinRoomInvite(req, res, next) {
     const { rows: [room] } = await pool.query(
       `SELECT r.id, r.room_code, r.name, c.id AS credential_id, c.username, c.password_hash
        FROM chat_rooms r JOIN temporary_credentials c ON c.room_id = r.id
-       WHERE r.id = $1 AND r.room_code = $2 AND r.status = 'open' AND c.id = $3 AND c.is_active
+       WHERE r.id = $1 AND r.room_code = $2 AND r.status = 'open' AND c.id = $3 AND c.is_active AND NOT c.is_owner_access
          AND (c.expires_at IS NULL OR c.expires_at > NOW())`,
       [invite.roomId, invite.roomCode, invite.sub]
     );
@@ -165,4 +165,4 @@ async function me(req, res) {
   return res.status(401).json({ success: false, message: 'Not authenticated.' });
 }
 
-module.exports = { adminLogin, roomLogin, joinRoomInvite, me };
+module.exports = { adminLogin, roomLogin, joinRoomInvite, startGuestSession, me };

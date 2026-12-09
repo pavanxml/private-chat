@@ -1,4 +1,3 @@
-const { createHmac } = require('node:crypto');
 const env = require('../config/env');
 const { AppError } = require('../middleware/errorHandler');
 const textbee = require('./textbeeVerification');
@@ -28,10 +27,6 @@ function requireTwilioConfig() {
   }
 }
 
-function phoneOwnerKey(number) {
-  requireOwnerSecret();
-  return createHmac('sha256', env.PHONE_OWNER_SECRET).update(number).digest('hex');
-}
 
 function isVerificationId(id) {
   return typeof id === 'string' && (verificationSidPattern.test(id) || textbee.challengeIdPattern.test(id));
@@ -54,6 +49,7 @@ async function verifyRequest(endpoint, fields) {
 }
 
 async function sendCode(phone, phoneKey) {
+  requireOwnerSecret();
   if (env.TEXTBEE_API_KEY) return textbee.sendCode(phone, phoneKey);
   const response = await verifyRequest('Verifications', { To: phone, Channel: 'sms' });
   if (response.status === 429) throw new AppError('Too many code requests. Try again later.', 429);
@@ -77,4 +73,4 @@ async function checkCode(verificationSid, phoneKey, code) {
   return result?.sid === verificationSid && result.status === 'approved' && result.valid === true;
 }
 
-module.exports = { normalizePhone, phoneOwnerKey, isVerificationId, sendCode, checkCode };
+module.exports = { normalizePhone, isVerificationId, sendCode, checkCode };

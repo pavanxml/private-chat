@@ -64,9 +64,10 @@ export async function removeUser(roomId: number, socketId: string) {
   await client.delete(`/rooms/${roomId}/users/${socketId}`);
 }
 
-export async function getRoomMessages(roomId: number, asAdmin: boolean) {
+export async function getRoomMessages(roomId: number, asAdmin: boolean,
+  { before, limit, signal }: { before?: number; limit?: number; signal?: AbortSignal } = {}) {
   const base = asAdmin ? `/rooms/${roomId}/messages` : `/guest/rooms/${roomId}/messages`;
-  const res = await client.get<ApiResponse<ChatMessage[]>>(base);
+  const res = await client.get<ApiResponse<ChatMessage[]>>(base, { params: { before, limit }, signal });
   // A stale session or an empty/recreated database can return a valid response
   // without a message array. Keep the chat view usable instead of spreading a
   // non-iterable value during page hydration.

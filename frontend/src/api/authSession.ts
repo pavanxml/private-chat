@@ -12,6 +12,7 @@ export interface GuestSession {
   roomId: number;
   roomCode: string;
   roomName: string;
+  ownerAccess?: boolean;
 }
 
 export type Session = AdminSession | GuestSession | null;

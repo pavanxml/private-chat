@@ -12,6 +12,7 @@ export interface ChatRoom {
   status: 'open' | 'closed';
   created_at: string;
   closed_at: string | null;
+  owner_managed?: boolean;
   online_count?: number;
   credential_count?: number;
 }

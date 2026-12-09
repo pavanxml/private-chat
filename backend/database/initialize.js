@@ -1,5 +1,6 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { randomBytes } = require('node:crypto');
 const ensureMedia = require('./ensureMedia');
 
 const INITIALIZE_LOCK = 601349201;
@@ -37,6 +38,8 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
       ) AS media_ready,
       to_regclass('idx_chat_rooms_phone_owner') IS NOT NULL AS phone_rooms_ready,
       to_regclass('phone_verifications') IS NOT NULL AS phone_verifications_ready,
+      to_regclass('room_owner_accounts') IS NOT NULL AS owner_accounts_ready,
+      to_regclass('idx_room_owner_chat_access') IS NOT NULL AS owner_chat_access_ready,
       to_regclass('room_guest_profiles') IS NOT NULL AS room_guest_profiles_ready,
       EXISTS (
         SELECT 1 FROM pg_attribute
@@ -56,6 +59,26 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
         ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS owner_phone_key CHAR(64);
         CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_rooms_phone_owner
           ON chat_rooms(owner_phone_key) WHERE owner_phone_key IS NOT NULL;
+      `);
+    }
+    if (!state.owner_accounts_ready) {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS room_owner_accounts (
+          owner_phone_key CHAR(64) PRIMARY KEY,
+          access_code_hash TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await client.query(
+        "INSERT INTO settings (key, value) VALUES ('room_owner_code_secret', $1) ON CONFLICT (key) DO NOTHING",
+        [process.env.PHONE_OWNER_SECRET?.length >= 32 ? process.env.PHONE_OWNER_SECRET : randomBytes(32).toString('hex')]
+      );
+    }
+    if (!state.owner_chat_access_ready) {
+      await client.query(`
+        ALTER TABLE temporary_credentials ADD COLUMN IF NOT EXISTS is_owner_access BOOLEAN NOT NULL DEFAULT FALSE;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_room_owner_chat_access
+          ON temporary_credentials(room_id) WHERE is_owner_access;
       `);
     }
     if (!state.phone_verifications_ready) {

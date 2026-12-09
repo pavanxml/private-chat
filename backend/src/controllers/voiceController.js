@@ -53,7 +53,7 @@ async function getVoice(req, res, next) {
       `SELECT mime_type, audio FROM voice_notes
        JOIN messages ON messages.id = voice_notes.message_id
        WHERE voice_notes.message_id = $1 AND messages.room_id = $2`,
-      [req.params.messageId, req.guest.roomId]
+      [req.params.messageId, req.params.id]
     );
     const note = rows[0];
     if (!note) throw new AppError('Voice message is unavailable.', 404);

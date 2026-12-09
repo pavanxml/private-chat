@@ -5,6 +5,8 @@ const { requireAdmin } = require('../middleware/auth');
 const roomController = require('../controllers/roomController');
 const credentialController = require('../controllers/credentialController');
 const messageController = require('../controllers/messageController');
+const { getVoice } = require('../controllers/voiceController');
+const { getAttachment } = require('../controllers/attachmentController');
 
 const router = express.Router();
 
@@ -38,5 +40,7 @@ router.get('/:id/credentials', credentialController.listCredentials);
 router.get('/:id/users', messageController.getOnlineUsers);
 router.delete('/:id/users/:socketId', messageController.removeUser);
 router.get('/:id/messages', messageController.getRoomMessages);
+router.get('/:id/voice/:messageId([0-9]{1,18})', getVoice);
+router.get('/:id/attachment/:messageId([0-9]{1,18})', getAttachment);
 
 module.exports = router;

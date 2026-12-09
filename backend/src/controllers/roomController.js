@@ -37,13 +37,15 @@ async function listRooms(req, res, next) {
   try {
     const result = await pool.query(
       `SELECT r.id, r.room_code, r.name, r.status, r.created_at, r.closed_at,
+              (r.owner_phone_key IS NOT NULL OR (r.created_by IS NOT NULL AND r.created_by <> $1)) AS owner_managed,
               COUNT(DISTINCT au.id) AS online_count,
               COUNT(DISTINCT tc.id) AS credential_count
        FROM chat_rooms r
        LEFT JOIN active_users au ON au.room_id = r.id
-       LEFT JOIN temporary_credentials tc ON tc.room_id = r.id AND tc.is_active = TRUE
+       LEFT JOIN temporary_credentials tc ON tc.room_id = r.id AND tc.is_active AND NOT tc.is_owner_access
+         AND (tc.expires_at IS NULL OR tc.expires_at > NOW())
        GROUP BY r.id
-       ORDER BY r.created_at DESC`
+       ORDER BY r.created_at DESC`, [req.admin.id]
     );
     return res.json({ success: true, data: result.rows });
   } catch (err) {

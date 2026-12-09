@@ -6,10 +6,9 @@ import type { GeneratedCredential } from '@/types';
 interface CredentialResultModalProps {
   credential: GeneratedCredential | null;
   onClose: () => void;
-  onJoin?: (url: string) => void;
 }
 
-export default function CredentialResultModal({ credential, onClose, onJoin }: CredentialResultModalProps) {
+export default function CredentialResultModal({ credential, onClose }: CredentialResultModalProps) {
   const { showToast } = useToast();
 
   if (!credential) return null;
@@ -46,7 +45,6 @@ export default function CredentialResultModal({ credential, onClose, onJoin }: C
             });
           }}>Share invite</Button>
         )}
-        {onJoin && <Button variant="ghost" onClick={() => onJoin(credential.joinUrl)}>Open join page</Button>}
       </div>
     </Modal>
   );

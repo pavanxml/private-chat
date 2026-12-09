@@ -61,14 +61,15 @@ function requireGuest(req, res, next) {
 function requireRoomOwner(req, res, next) {
   try {
     const payload = jwt.verify(extractToken(req), env.JWT_SECRET);
-    if (payload.role === 'room_owner' && /^[a-f0-9]{64}$/.test(payload.sub)) {
+    if (['room_owner', 'room_owner_setup'].includes(payload.role) && /^[a-f0-9]{64}$/.test(payload.sub)) {
       req.roomOwnerKey = payload.sub;
+      req.roomOwnerHasAccessCode = payload.role === 'room_owner' && payload.accessCode === true;
       return next();
     }
   } catch {
     // Missing and expired owner sessions use the same sign-in flow.
   }
-  return res.status(401).json({ success: false, message: 'Verify your mobile number again to manage your room.' });
+  return res.status(401).json({ success: false, message: 'Sign in with your room access code to continue.' });
 }
 
 module.exports = { requireAdmin, requireGuest, requireRoomOwner, extractToken, guestSessionId };
