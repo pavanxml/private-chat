@@ -17,7 +17,7 @@ async function start() {
 
   const io = new Server(httpServer, {
     cors: {
-      origin: env.CORS_ORIGIN,
+      origin: env.CORS_ORIGINS,
       credentials: true,
     },
   });

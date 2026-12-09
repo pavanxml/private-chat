@@ -18,7 +18,7 @@ module.exports = {
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '12h',
   ADMIN_JWT_EXPIRES_IN: process.env.ADMIN_JWT_EXPIRES_IN || '8h',
 
-  CORS_ORIGIN: process.env.CORS_ORIGIN || 'http://localhost:5173',
+  CORS_ORIGINS: (process.env.CORS_ORIGIN || 'http://localhost:5173').split(',').map((origin) => origin.trim()).filter(Boolean),
 
   PUSH_PUBLIC_KEY: process.env.PUSH_PUBLIC_KEY,
   PUSH_PRIVATE_KEY: process.env.PUSH_PRIVATE_KEY,
