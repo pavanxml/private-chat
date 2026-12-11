@@ -4,9 +4,10 @@ const { unlink } = require('node:fs/promises');
 const path = require('node:path');
 const logger = require('../utils/logger');
 const { keepEditedMentions } = require('../utils/mentions');
+const { joinReply, replyFields } = require('../utils/messageReplies');
 
 const changedFields = `m.id, m.sender_name, m.socket_id, m.sender_session_id AS sender_presence_id, m.content, m.message_type,
-                       m.file_url, m.file_name, m.file_size, m.created_at, m.edited_at, m.deleted_at, m.mentions`;
+                       m.file_url, m.file_name, m.file_size, m.created_at, m.edited_at, m.deleted_at, m.mentions, m.reply_to_id`;
 
 async function editTextMessage(authorizedMessage, params, content) {
   const client = await pool.connect();
@@ -20,9 +21,10 @@ async function editTextMessage(authorizedMessage, params, content) {
     if (!message) throw new AppError('This message is unavailable for that action.', 404);
     const mentions = keepEditedMentions(message.content, content, message.mentions);
     const result = await client.query(
-      `UPDATE messages m SET content = $2, mentions = $3, edited_at = CASE
+      `WITH changed AS (UPDATE messages m SET content = $2, mentions = $3, edited_at = CASE
          WHEN m.content = $2 THEN m.edited_at ELSE clock_timestamp() END
-       WHERE m.id = $1 RETURNING ${changedFields}`,
+       WHERE m.id = $1 RETURNING m.*)
+       SELECT ${changedFields}, ${replyFields} FROM changed m ${joinReply}`,
       [message.id, content, mentions?.length ? JSON.stringify(mentions) : null]
     );
     await client.query('COMMIT');
@@ -52,8 +54,8 @@ async function getRoomMessages(req, res, next) {
     }
 
     const params = [id, req.guest?.sessionId ?? null];
-    let query = `SELECT ${changedFields}, m.sender_session_id = $2 AS owned
-                 FROM messages m WHERE m.room_id = $1`;
+    let query = `SELECT ${changedFields}, ${replyFields}, m.sender_session_id = $2 AS owned
+                 FROM messages m ${joinReply} WHERE m.room_id = $1`;
 
     if (req.guest) {
       // The transcript excludes legacy presence notices before applying the history limit.
@@ -64,11 +66,11 @@ async function getRoomMessages(req, res, next) {
 
     if (before) {
       params.push(before);
-      query += ` AND id < $${params.length}`;
+      query += ` AND m.id < $${params.length}`;
     }
 
     params.push(limit);
-    query += ` ORDER BY id DESC LIMIT $${params.length}`;
+    query += ` ORDER BY m.id DESC LIMIT $${params.length}`;
 
     const result = await pool.query(query, params);
     return res.set('Cache-Control', 'private, no-store').json({ success: true, data: result.rows.reverse() });
@@ -104,7 +106,7 @@ async function changeMessage(req, res, next) {
            AND message.message_type <> 'system'
            FOR UPDATE OF message FOR SHARE OF room, credential
          ), changed AS (
-           UPDATE messages m SET content = '', mentions = NULL, file_url = NULL, file_name = NULL, file_size = NULL,
+           UPDATE messages m SET content = '', mentions = NULL, reply_to_id = NULL, file_url = NULL, file_name = NULL, file_size = NULL,
              deleted_at = COALESCE(m.deleted_at, clock_timestamp())
            FROM target WHERE m.id = target.id
            RETURNING ${changedFields}, target.file_url AS removed_file

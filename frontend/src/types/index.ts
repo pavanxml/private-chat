@@ -44,6 +44,10 @@ export interface ChatMention {
   end: number;
 }
 
+export type ReplyMessage = Pick<ChatMessage, 'sender_name' | 'content' | 'message_type' | 'deleted_at'> & {
+  id: number | string;
+};
+
 export interface ChatMessage {
   id: number;
   sender_name: string;
@@ -51,6 +55,8 @@ export interface ChatMessage {
   socket_id?: string | null;
   content: string;
   mentions?: ChatMention[] | null;
+  reply_to_id?: number | string | null;
+  reply?: ReplyMessage | null;
   message_type: 'text' | 'system' | 'image' | 'file' | 'voice';
   file_url?: string | null;
   file_name?: string | null;

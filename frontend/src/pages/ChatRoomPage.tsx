@@ -15,8 +15,9 @@ import { useMessageOwnership } from '@/hooks/useMessageOwnership';
 import { useRoomNotifications } from '@/hooks/useRoomNotifications';
 import client, { extractErrorMessage } from '@/api/client';
 import { readOwnerToken } from '@/api/phoneRooms';
-import type { ChatMessage } from '@/types';
+import type { ChatMention, ChatMessage } from '@/types';
 import './mentions.css';
+import './replies.css';
 
 const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const deletedNoticeLifetime = 60 * 60 * 1000;
@@ -62,6 +63,7 @@ function Room({ session }: { session: Guest }) {
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedAction, setSelectedAction] = useState<{ action: MessageAction; message: ChatMessage } | null>(null);
+  const [replyId, setReplyId] = useState<string>();
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   const [reload, setReload] = useState(0);
@@ -76,6 +78,8 @@ function Room({ session }: { session: Guest }) {
   const removed = useCallback((message: string) => { showToast(message, 'error'); leave(); }, [leave, showToast]);
   const chat = useChatSocket({ token: session.token, onRoomClosed: removed });
   const { messages, setMessages, connected, members, socket, features } = chat;
+  const originals = new Map(messages.map((message) => [String(message.id), message]));
+  const replyDraft = replyId ? originals.get(replyId) : undefined;
   const onlineSenders = new Set(members.flatMap(({ id, presenceId }) => presenceId ? [presenceId, id] : [id]).filter(Boolean));
   const displayMessages = useVisibleMessages(messages);
   const isOwnMessage = useMessageOwnership(session.roomId, session.username, socket?.id, members);
@@ -91,6 +95,11 @@ function Room({ session }: { session: Guest }) {
     : [];
   const mentionByPresence = new Map(mentionMembers.map((member) => [member.presenceId, member]));
   const canCall = features.calls && connected && !calls.call && others.some(({ id }) => Boolean(id));
+
+  async function sendText(content: string, mentions: ChatMention[]) {
+    await chat.sendMessage(content, mentions, replyDraft?.id);
+    setReplyId((current) => current === replyId ? undefined : current);
+  }
   useEffect(() => {
     if (peerRecording) showToast('The other participant is recording this video call.', 'info');
   }, [peerRecording, showToast]);
@@ -216,11 +225,20 @@ function Room({ session }: { session: Guest }) {
                 const own = message.owned ?? isOwnMessage(message.sender_name, message.socket_id);
                 const canChange = connected && features.messageActions && message.owned;
                 const sender = !own && message.sender_presence_id ? mentionByPresence.get(message.sender_presence_id) : undefined;
+                const originalId = message.reply_to_id == null ? undefined : String(message.reply_to_id);
+                const original = originalId ? originals.get(originalId) : undefined;
                 return <Fragment key={message.id}>
                   {!sameDay(message, previous) && <div className="thread-date">{day.format(new Date(message.created_at))}</div>}
                   <MessageBubble message={message} own={own} grouped={grouped} roomId={session.roomId}
                     senderOnline={connected && onlineSenders.has(message.sender_presence_id ?? message.socket_id ?? '')}
-                    privateAttachments={features.attachments} recipientId={ownPresenceId}
+                    privateAttachments={features.attachments} recipientId={ownPresenceId} reply={original ?? message.reply}
+                    onOpenReply={original && !original.deleted_at && !search ? () => {
+                      document.getElementById(`room-message-${original.id}`)?.scrollIntoView({ block: 'center' });
+                    } : undefined}
+                    onReply={connected && features.replies && !message.deleted_at ? () => {
+                      setReplyId(String(message.id));
+                      messageInput.current?.focus();
+                    } : undefined}
                     onMention={sender ? () => messageInput.current?.mention(sender) : undefined}
                     onCopy={message.message_type === 'text' && navigator.clipboard
                       ? () => void copyMessage(message.content) : undefined}
@@ -235,7 +253,8 @@ function Room({ session }: { session: Guest }) {
           <CallPanel controller={calls} onRecordingNotice={showToast} />
         </div>
         <div className="room-typing" aria-live="polite">{typingUsers.length > 0 && <><AudioLines size={15} />{typingUsers.join(', ')} {typingUsers.length === 1 ? 'is' : 'are'} typing…</>}</div>
-        <MessageInput ref={messageInput} mentionMembers={mentionMembers} onSend={chat.sendMessage} onFileSelect={file} onVoice={voice} voiceEnabled={features.voice}
+        <MessageInput ref={messageInput} mentionMembers={mentionMembers} onSend={sendText} onFileSelect={file} onVoice={voice}
+          reply={replyDraft} onCancelReply={() => setReplyId(undefined)} voiceEnabled={features.voice}
           onTypingStart={chat.startTyping} onTypingStop={chat.stopTyping} onError={error} disabled={!connected} />
       </main>
       {panel && <button className="room-scrim" type="button" aria-label="Close participants" onClick={() => setPanel(false)} />}

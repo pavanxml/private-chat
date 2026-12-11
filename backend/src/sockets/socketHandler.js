@@ -10,6 +10,7 @@ const { guestSessionId } = require('../middleware/auth');
 const { notifyRoom } = require('../controllers/pushController');
 const { normalizeDisplayName, displayNameError } = require('../utils/displayName');
 const { roomMentions } = require('../utils/mentions');
+const { joinReply, replyFields, parseReplyId } = require('../utils/messageReplies');
 
 function broadcastPresence(io, roomChannel, roomId) {
   const members = Array.from(roomPresence.get(roomId) || [], ([id, user]) => ({
@@ -103,7 +104,8 @@ function initSocket(io) {
     expiresTimer.unref();
     socket.once('disconnect', () => clearTimeout(expiresTimer));
     const ready = () => socket.emit('room:ready', {
-      calls: true, voice: true, attachments: true, messageActions: true, profileNames: true, mentions: true, iceServers: env.WEBRTC_ICE_SERVERS,
+      calls: true, voice: true, attachments: true, messageActions: true, profileNames: true, mentions: true, replies: true,
+      iceServers: env.WEBRTC_ICE_SERVERS,
     });
     socket.on('room:status', ready);
     broadcastPresence(io, roomChannel, roomId);
@@ -170,12 +172,29 @@ function initSocket(io) {
         }
 
         const mentions = roomMentions(content, payload?.mentions, roomPresence.get(roomId), sessionId);
+        const replyTo = parseReplyId(payload?.replyTo);
+        if (payload?.replyTo != null && !replyTo) {
+          if (ack) ack({ success: false, message: 'The original message is unavailable.' });
+          return;
+        }
         const result = await pool.query(
-          `INSERT INTO messages (room_id, sender_name, socket_id, content, message_type, sender_session_id, mentions)
-           VALUES ($1, $2, $3, $4, 'text', $5, $6)
-           RETURNING id, sender_name, socket_id, sender_session_id AS sender_presence_id, content, message_type, created_at, mentions`,
-          [roomId, socket.user.displayName, socket.id, content, sessionId, mentions.length ? JSON.stringify(mentions) : null]
+          `WITH sent AS (
+             INSERT INTO messages (room_id, sender_name, socket_id, content, message_type, sender_session_id, mentions, reply_to_id)
+             SELECT $1, $2, $3, $4, 'text', $5, $6, $7
+             WHERE $7::bigint IS NULL OR EXISTS (
+               SELECT 1 FROM messages WHERE id = $7 AND room_id = $1 AND deleted_at IS NULL AND message_type <> 'system'
+             )
+             RETURNING *
+           )
+           SELECT m.id, m.sender_name, m.socket_id, m.sender_session_id AS sender_presence_id,
+             m.content, m.message_type, m.created_at, m.mentions, m.reply_to_id, ${replyFields}
+           FROM sent m ${joinReply}`,
+          [roomId, socket.user.displayName, socket.id, content, sessionId, mentions.length ? JSON.stringify(mentions) : null, replyTo]
         );
+        if (!result.rows.length) {
+          if (ack) ack({ success: false, message: 'The original message is unavailable.' });
+          return;
+        }
 
         io.to(roomChannel).emit('message:new', result.rows[0]);
         if (ack) ack({ success: true, data: { ...result.rows[0], owned: true } });

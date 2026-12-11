@@ -6,8 +6,10 @@ async function ensureMedia(client) {
       ADD COLUMN IF NOT EXISTS file_size INTEGER,
       ADD COLUMN IF NOT EXISTS sender_session_id CHAR(64),
       ADD COLUMN IF NOT EXISTS mentions JSONB,
+      ADD COLUMN IF NOT EXISTS reply_to_id BIGINT REFERENCES messages(id) ON DELETE SET NULL,
       ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ,
       ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+    CREATE INDEX IF NOT EXISTS messages_reply_to_idx ON messages(reply_to_id) WHERE reply_to_id IS NOT NULL;
     DO $$
     BEGIN
       IF NOT EXISTS (

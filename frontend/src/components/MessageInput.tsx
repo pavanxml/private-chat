@@ -3,8 +3,9 @@ import { AudioLines, Camera, ImagePlus, Mic, Paperclip, Plus, Send, Smile, Squar
 import { useTheme } from '@/context/ThemeContext';
 import { useMentionDraft } from '@/hooks/useMentionDraft';
 import type { RoomMember } from '@/hooks/useChatSocket';
-import type { ChatMention } from '@/types';
+import type { ChatMention, ReplyMessage } from '@/types';
 import ChatCamera from './ChatCamera';
+import ReplyQuote from './ReplyQuote';
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
 const quickEmojis = [
@@ -23,6 +24,8 @@ const attachmentLimit = 20 * 1024 * 1024;
 interface Props {
   onSend: (content: string, mentions: ChatMention[]) => Promise<void>;
   mentionMembers: RoomMember[];
+  reply?: ReplyMessage;
+  onCancelReply: () => void;
   onFileSelect: (file: File) => Promise<void>;
   onVoice: (audio: Blob) => Promise<void>;
   onTypingStart: () => void;
@@ -34,10 +37,10 @@ interface Props {
 
 type Recording = { recorder: MediaRecorder; stream: MediaStream; timer: number; discard: boolean };
 
-export type MessageInputHandle = { mention: (member: RoomMember) => void };
+export type MessageInputHandle = { mention: (member: RoomMember) => void; focus: () => void };
 
 const MessageInput = forwardRef<MessageInputHandle, Props>(function MessageInput({
-  onSend, mentionMembers, onFileSelect, onVoice, onTypingStart, onTypingStop, onError, disabled, voiceEnabled,
+  onSend, mentionMembers, reply, onCancelReply, onFileSelect, onVoice, onTypingStart, onTypingStop, onError, disabled, voiceEnabled,
 }, ref) {
   const draft = useMentionDraft(mentionMembers);
   const { value, options, activeIndex } = draft;
@@ -82,7 +85,7 @@ const MessageInput = forwardRef<MessageInputHandle, Props>(function MessageInput
     });
   }
 
-  useImperativeHandle(ref, () => ({ mention: insertMention }));
+  useImperativeHandle(ref, () => ({ mention: insertMention, focus: () => textRef.current?.focus() }));
 
   useEffect(() => {
     mentionList.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
@@ -233,6 +236,15 @@ const MessageInput = forwardRef<MessageInputHandle, Props>(function MessageInput
 
   return (
     <div className="composer">
+      {reply && !photo && seconds === null && !audio && (
+        <div className="composer-reply" aria-label="Replying to a message">
+          <ReplyQuote original={reply} />
+          <button type="button" className="chat-icon" aria-label="Cancel reply" onClick={() => {
+            onCancelReply();
+            textRef.current?.focus();
+          }}><X size={18} /></button>
+        </div>
+      )}
       <input ref={fileRef} type="file" hidden onChange={(event) => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';

@@ -1,8 +1,9 @@
-import { useId, useRef, type ReactNode } from 'react';
-import { AtSign, Check, Copy, Ellipsis, Pencil, Trash2 } from 'lucide-react';
-import type { ChatMention, ChatMessage } from '@/types';
+import { useId, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { AtSign, Check, Copy, Ellipsis, Pencil, Reply, Trash2 } from 'lucide-react';
+import type { ChatMention, ChatMessage, ReplyMessage } from '@/types';
 import VoiceMessage from './VoiceMessage';
 import ChatAttachment from './ChatAttachment';
+import ReplyQuote from './ReplyQuote';
 
 export type MessageAction = 'edit' | 'delete';
 interface Props {
@@ -14,6 +15,9 @@ interface Props {
   privateAttachments: boolean;
   asAdmin?: boolean;
   recipientId?: string;
+  reply?: ReplyMessage | null;
+  onReply?: () => void;
+  onOpenReply?: () => void;
   onMention?: () => void;
   onAction?: (action: MessageAction) => void;
   onCopy?: () => void;
@@ -21,12 +25,13 @@ interface Props {
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const emojiOnly = /^\s*[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\uFE0F\u200D\u20E3\s]+$/u;
 
-function MessageOptions({ own, editable, onCopy, onAction, onMention }: {
+function MessageOptions({ own, editable, onCopy, onAction, onMention, onReply }: {
   own: boolean;
   editable: boolean;
   onCopy?: Props['onCopy'];
   onAction?: Props['onAction'];
   onMention?: Props['onMention'];
+  onReply?: Props['onReply'];
 }) {
   const menu = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -59,6 +64,7 @@ function MessageOptions({ own, editable, onCopy, onAction, onMention }: {
       </button>
       <dialog ref={menu} id={menuId} className="message-options-menu" aria-label="Message options"
         onClick={(event) => { if (event.target === event.currentTarget) menu.current?.close(); }}>
+        {onReply && <button type="button" onClick={() => choose(onReply)}><Reply size={16} aria-hidden="true" /> Reply</button>}
         {onMention && <button type="button" onClick={() => choose(onMention)}><AtSign size={16} aria-hidden="true" /> Mention</button>}
         {onCopy && <button type="button" onClick={() => choose(onCopy)}><Copy size={16} aria-hidden="true" /> Copy message</button>}
         {onAction && editable && (
@@ -90,12 +96,50 @@ function messageText(content: string, mentions: ChatMention[] | null | undefined
 }
 
 export default function MessageBubble({
-  message, own, grouped, senderOnline, roomId, privateAttachments, asAdmin, recipientId, onAction, onCopy, onMention,
+  message, own, grouped, senderOnline, roomId, privateAttachments, asAdmin, recipientId, reply = message.reply,
+  onAction, onCopy, onMention, onReply, onOpenReply,
 }: Props) {
+  const gesture = useRef<{ pointer: number; x: number; y: number }>();
+  const [offset, setOffset] = useState(0);
+
+  function resetSwipe() {
+    gesture.current = undefined;
+    setOffset(0);
+  }
+
+  function startSwipe(event: PointerEvent<HTMLDivElement>) {
+    if (!onReply || message.deleted_at || !event.isPrimary || event.pointerType === 'mouse' ||
+        !(event.target instanceof Element) || event.target.closest('a, button, audio, video')) return;
+    gesture.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
+  }
+
+  function moveSwipe(event: PointerEvent<HTMLDivElement>) {
+    const start = gesture.current;
+    if (!start || start.pointer !== event.pointerId) return;
+    const x = event.clientX - start.x;
+    const y = Math.abs(event.clientY - start.y);
+    setOffset(x > 8 && x > y * 1.5 ? Math.min(x, 68) : 0);
+  }
+
+  function finishPointer(event: PointerEvent<HTMLDivElement>) {
+    const start = gesture.current;
+    if (start?.pointer === event.pointerId) {
+      resetSwipe();
+      const x = event.clientX - start.x;
+      const y = Math.abs(event.clientY - start.y);
+      if (x >= 50 && x > y * 1.5) { onReply?.(); return; }
+      if (Math.abs(x) > 10 || y > 10) return;
+    }
+    const target = event.target;
+    if (event.pointerType !== 'touch' || !(target instanceof Element) || !target.closest('.message-bubble') ||
+        target.closest('a, button, audio, video') || window.getSelection()?.toString()) return;
+    event.currentTarget.querySelector<HTMLButtonElement>('.message-options-button')?.click();
+  }
+
   if (message.message_type === 'system') return <p className="chat-system">{message.content}</p>;
   const mentionedYou = Boolean(recipientId && !message.deleted_at && message.mentions?.some(({ id }) => id === recipientId));
   return (
-    <div className={`message-row ${own ? 'message-own' : ''} ${grouped ? 'message-grouped' : ''}`}>
+    <div id={`room-message-${message.id}`} className={`message-row ${own ? 'message-own' : ''} ${grouped ? 'message-grouped' : ''}`}>
       {!own && (
         <div className="avatar avatar-small" data-hidden={grouped} aria-hidden="true">{message.sender_name.slice(0, 2)}</div>
       )}
@@ -104,16 +148,15 @@ export default function MessageBubble({
           <span>{message.sender_name}</span>
           {senderOnline && <span className="online-dot" role="img" aria-label="Online" title="Online" />}
         </div>}
-        <div className="message-content" onPointerUp={(event) => {
-          const target = event.target;
-          if (event.pointerType !== 'touch' || !(target instanceof Element) || !target.closest('.message-bubble') ||
-              target.closest('a, button, audio, video') || window.getSelection()?.toString()) return;
-          event.currentTarget.querySelector<HTMLButtonElement>('.message-options-button')?.click();
-        }}>
-          {(onAction || onCopy || onMention) && !message.deleted_at && (
-            <MessageOptions own={own} editable={message.message_type === 'text'} onAction={onAction} onCopy={onCopy} onMention={onMention} />
+        <div className="message-content" data-swipe-reply={Boolean(onReply)}
+          style={offset ? { transform: `translateX(${offset}px)` } : undefined}
+          onPointerDown={startSwipe} onPointerMove={moveSwipe} onPointerUp={finishPointer} onPointerCancel={resetSwipe}>
+          {offset > 0 && <span className="message-reply-arrow" data-ready={offset >= 50} aria-hidden="true"><Reply size={17} /></span>}
+          {(onAction || onCopy || onMention || onReply) && !message.deleted_at && (
+            <MessageOptions own={own} editable={message.message_type === 'text'} onAction={onAction} onCopy={onCopy} onMention={onMention} onReply={onReply} />
           )}
-          <div className={`message-bubble ${message.deleted_at ? 'message-deleted' : message.message_type === 'text' && emojiOnly.test(message.content) ? 'emoji-message' : ''}`}>
+          <div className={`message-bubble ${message.deleted_at ? 'message-deleted' : !reply && message.message_type === 'text' && emojiOnly.test(message.content) ? 'emoji-message' : ''}`}>
+            {!message.deleted_at && reply && <ReplyQuote original={reply} onOpen={onOpenReply} />}
             {message.deleted_at ? <p>Message deleted</p> :
               message.message_type === 'voice' ? <VoiceMessage roomId={roomId} id={message.id} asAdmin={asAdmin} /> :
                 (message.message_type === 'image' || message.message_type === 'file') && message.file_url ?

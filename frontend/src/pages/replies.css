@@ -1,0 +1,44 @@
+.message-content[data-swipe-reply="true"] { position: relative; touch-action: pan-y; }
+
+.message-reply-arrow {
+  position: absolute;
+  inset-inline-start: -32px;
+  top: 50%;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.message-reply-arrow[data-ready="true"] { background: var(--accent); color: var(--action-text); }
+
+.reply-quote {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  width: 100%;
+  padding: 5px 8px;
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 5px;
+  background: rgb(127 218 175 / 14%);
+  color: inherit;
+  text-align: start;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.reply-quote strong, .reply-quote span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-bubble > .reply-quote { margin-bottom: 6px; }
+
+.composer-reply {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  background: var(--surface);
+  margin-bottom: 5px;
+  padding: 4px;
+}
