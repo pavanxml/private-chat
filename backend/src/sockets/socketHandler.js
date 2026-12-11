@@ -3,12 +3,11 @@ const pool = require('../config/db');
 const env = require('../config/env');
 const logger = require('../utils/logger');
 
-// roomId -> Map<socketId, { displayName, presenceId, typing }>
-const roomPresence = new Map();
+const { roomPresence, roomNameTaken, reserveRoomName, removeRoomSocket } = require('./presence');
 const attachCalls = require('./calls');
 const { guestSessionId } = require('../middleware/auth');
 const { notifyRoom } = require('../controllers/pushController');
-const { normalizeDisplayName, displayNameError } = require('../utils/displayName');
+const { normalizeDisplayName, displayNameError, displayNameInUse } = require('../utils/displayName');
 const { roomMentions } = require('../utils/mentions');
 const { joinReply, replyFields, parseReplyId } = require('../utils/messageReplies');
 
@@ -73,6 +72,11 @@ function initSocket(io) {
       }
 
       socket.user.displayName = roomResult.rows[0].display_name ?? socket.user.displayName;
+      if (roomNameTaken(roomId, socket.user.displayName, sessionId)) {
+        socket.emit('error_message', { message: displayNameInUse });
+        socket.disconnect(true);
+        return;
+      }
       socket.join(roomChannel);
       getRoomSockets(roomId).set(socket.id, { displayName: socket.user.displayName, presenceId: sessionId, typing: false });
 
@@ -83,14 +87,14 @@ function initSocket(io) {
       );
 
       if (!socket.connected) {
-        getRoomSockets(roomId).delete(socket.id);
-        if (!getRoomSockets(roomId).size) roomPresence.delete(roomId);
+        if (removeRoomSocket(roomId, socket.id)) broadcastPresence(io, roomChannel, roomId);
         await pool.query('DELETE FROM active_users WHERE socket_id = $1', [socket.id]);
         return;
       }
       logger.info(`Socket connected: ${username} joined room ${roomCode}`, { socketId: socket.id });
     } catch (err) {
       logger.error('Error during socket connection setup', err);
+      if (removeRoomSocket(roomId, socket.id)) broadcastPresence(io, roomChannel, roomId);
       socket.emit('error_message', { message: 'Failed to join chat room.' });
       socket.disconnect(true);
       return;
@@ -119,6 +123,8 @@ function initSocket(io) {
         return ack({ success: false, message: 'A name change is already in progress. Try again.' });
       }
       if (name === socket.user.displayName) return ack({ success: true });
+      const releaseName = reserveRoomName(roomId, name, sessionId);
+      if (!releaseName) return ack({ success: false, message: displayNameInUse });
       renamingSessions.add(sessionId);
       try {
         await pool.query('DELETE FROM room_guest_profiles WHERE expires_at <= NOW()');
@@ -159,6 +165,7 @@ function initSocket(io) {
         ack({ success: false, message: 'Could not save your display name. Try again.' });
       } finally {
         renamingSessions.delete(sessionId);
+        releaseName();
       }
     });
 
@@ -223,9 +230,7 @@ function initSocket(io) {
     // ---- Disconnect / cleanup ----
     socket.on('disconnect', async () => {
       try {
-        const presence = getRoomSockets(roomId);
-        presence.delete(socket.id);
-        if (presence.size === 0) roomPresence.delete(roomId);
+        removeRoomSocket(roomId, socket.id);
         socket.to(roomChannel).emit('typing:update', { id: socket.id, username: socket.user.displayName, typing: false });
         broadcastPresence(io, roomChannel, roomId);
 

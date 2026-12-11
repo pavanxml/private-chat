@@ -1,6 +1,7 @@
 import client from './client';
 import type { ApiResponse, ChatRoom, Credential, GeneratedCredential } from '@/types';
 import type { RoomLoginResponse } from './auth';
+import { readAuthSession } from './authSession';
 
 const base = '/phone-rooms';
 const sessionKey = 'pc_room_owner_token';
@@ -49,7 +50,10 @@ export async function createRoomInvite(token: string, id: number) {
 }
 
 export async function joinOwnerRoom(token: string, id: number, displayName: string) {
-  const { data } = await client.post<ApiResponse<RoomLoginResponse>>(`${base}/room/${id}/join`, { displayName }, { headers: authorization(token) });
+  const session = readAuthSession();
+  const previousGuestToken = session?.role === 'guest' && session.roomId === id ? session.token : undefined;
+  const { data } = await client.post<ApiResponse<RoomLoginResponse>>(`${base}/room/${id}/join`,
+    { displayName, previousGuestToken }, { headers: authorization(token) });
   if (!data.data) throw new Error('The room could not be opened.');
   return data.data;
 }

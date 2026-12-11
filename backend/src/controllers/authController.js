@@ -4,10 +4,28 @@ const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const env = require('../config/env');
 const { AppError } = require('../middleware/errorHandler');
-const { normalizeDisplayName, displayNameError } = require('../utils/displayName');
+const { extractToken, guestSessionId } = require('../middleware/auth');
+const { normalizeDisplayName, displayNameError, displayNameInUse } = require('../utils/displayName');
+const { roomNameTaken } = require('../sockets/presence');
 
-function startGuestSession(res, room, credential, displayName) {
-  const token = jwt.sign(
+async function startGuestSession(res, room, credential, displayName, previousToken) {
+  let resumed;
+  if (typeof previousToken === 'string' && previousToken.length <= 4096) {
+    let previous;
+    try { previous = jwt.verify(previousToken, env.JWT_SECRET); } catch { /* A fresh join can proceed. */ }
+    if (previous?.role === 'guest' && previous.roomId === room.id && previous.sub === credential.id) {
+      const sessionId = guestSessionId(previousToken);
+      const { rows: [profile] } = await pool.query(
+        'SELECT display_name FROM room_guest_profiles WHERE session_id = $1 AND room_id = $2 AND expires_at > NOW()',
+        [sessionId, room.id]
+      );
+      if (normalizeDisplayName(profile?.display_name ?? previous.displayName ?? previous.username) === displayName) {
+        resumed = { sessionId, username: previous.username };
+      }
+    }
+  }
+  if (roomNameTaken(room.id, displayName, resumed?.sessionId)) throw new AppError(displayNameInUse, 409);
+  const token = resumed ? previousToken : jwt.sign(
     { sub: credential.id, roomId: room.id, roomCode: room.room_code, username: credential.username,
       displayName, role: 'guest' },
     env.JWT_SECRET,
@@ -16,7 +34,7 @@ function startGuestSession(res, room, credential, displayName) {
   res.set('Cache-Control', 'no-store').json({
     success: true,
     data: { token, room: { id: room.id, roomCode: room.room_code, name: room.name },
-      username: credential.username, displayName },
+      username: resumed?.username ?? credential.username, displayName },
   });
 }
 
@@ -70,7 +88,7 @@ async function adminLogin(req, res, next) {
 async function roomLogin(req, res, next) {
   try {
     const { roomCode, username, password } = req.body;
-    const displayName = req.body.displayName === undefined ? username : normalizeDisplayName(req.body.displayName);
+    const displayName = normalizeDisplayName(req.body.displayName ?? username);
     if (!displayName) throw new AppError(displayNameError, 400);
 
     const roomResult = await pool.query(
@@ -114,7 +132,7 @@ async function roomLogin(req, res, next) {
       throw new AppError('Invalid credentials for this room.', 401);
     }
 
-    return startGuestSession(res, room, cred, displayName);
+    return await startGuestSession(res, room, cred, displayName, extractToken(req));
   } catch (err) {
     return next(err);
   }
@@ -148,7 +166,8 @@ async function joinRoomInvite(req, res, next) {
     if (!await bcrypt.compare(password, room.password_hash)) {
       throw new AppError('That room password is incorrect.', 401);
     }
-    return startGuestSession(res, room, { id: room.credential_id, username: room.username ?? displayName }, displayName);
+    return await startGuestSession(res, room, { id: room.credential_id, username: room.username ?? displayName },
+      displayName, extractToken(req));
   } catch (error) {
     return next(error);
   }

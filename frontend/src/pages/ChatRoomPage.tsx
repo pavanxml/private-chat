@@ -8,7 +8,7 @@ import MessageInput, { type MessageInputHandle } from '@/components/MessageInput
 import CallPanel from '@/components/CallPanel';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/Toast';
-import { mergeMessages, useChatSocket } from '@/hooks/useChatSocket';
+import { mergeMessages, useChatSocket, type RoomMember } from '@/hooks/useChatSocket';
 import { useRoomCall, type CallMode } from '@/hooks/useRoomCall';
 import { changeMessage, getRoomMessages, uploadFile } from '@/api/rooms';
 import { useMessageOwnership } from '@/hooks/useMessageOwnership';
@@ -23,6 +23,16 @@ const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long',
 const deletedNoticeLifetime = 60 * 60 * 1000;
 const sameDay = (first: ChatMessage, second?: ChatMessage) =>
   second && new Date(first.created_at).toDateString() === new Date(second.created_at).toDateString();
+
+function roomParticipants(members: RoomMember[], socketId?: string) {
+  const people = new Map<string, RoomMember>();
+  for (const member of members) {
+    const key = member.presenceId ?? (member.id || member.name);
+    const current = people.get(key);
+    if (!current || current.id !== socketId) people.set(key, member);
+  }
+  return [...people.values()];
+}
 
 function useVisibleMessages(messages: ChatMessage[]) {
   const [, refresh] = useState(0);
@@ -87,11 +97,11 @@ function Room({ session }: { session: Guest }) {
   const peerRecording = calls.call?.peerRecording;
   const alerts = useRoomNotifications(socket, session.roomId, session.roomCode, session.token);
   const leaveWithCleanup = () => { calls.end(); void alerts.disable().catch(() => {}); leave(); };
-  const others = members.filter((member) => member.id !== socket?.id);
+  const participants = roomParticipants(members, socket?.id);
+  const others = participants.filter((member) => member.id !== socket?.id);
   const ownPresenceId = members.find((member) => member.id === socket?.id)?.presenceId;
   const mentionMembers = features.mentions && connected
     ? others.filter((member) => member.presenceId && member.presenceId !== ownPresenceId)
-      .filter((member, index, people) => people.findIndex(({ presenceId }) => presenceId === member.presenceId) === index)
     : [];
   const mentionByPresence = new Map(mentionMembers.map((member) => [member.presenceId, member]));
   const canCall = features.calls && connected && !calls.call && others.some(({ id }) => Boolean(id));
@@ -164,7 +174,7 @@ function Room({ session }: { session: Guest }) {
       <main className="room-main">
         <header className="room-header">
           <div className="room-title"><span className="room-hash"><MessageCircle size={22} /></span><div><h1>{session.roomName}</h1>
-            <p><span className={connected ? 'online-dot' : 'online-dot offline'} />{connected ? `${members.length} online` : 'Connecting…'}</p></div></div>
+            <p><span className={connected ? 'online-dot' : 'online-dot offline'} />{connected ? `${participants.length} online` : 'Connecting…'}</p></div></div>
           <div className="room-tools">
             <button className="chat-icon" aria-label="Search messages" title="Search messages" aria-expanded={search} onClick={() => {
               setSearch(!search); setQuery('');
@@ -259,8 +269,8 @@ function Room({ session }: { session: Guest }) {
       </main>
       {panel && <button className="room-scrim" type="button" aria-label="Close participants" onClick={() => setPanel(false)} />}
       <aside className="room-people" data-open={panel} aria-label="Room participants">
-        <header><div><Users size={18} /><h2>Participants</h2></div><span className="people-count">{members.length}</span><button className="chat-icon people-close" onClick={() => setPanel(false)} aria-label="Close participants"><X size={19} /></button></header>
-        <div className="participant-list">{members.map((member, index) => {
+        <header><div><Users size={18} /><h2>Participants</h2></div><span className="people-count">{participants.length}</span><button className="chat-icon people-close" onClick={() => setPanel(false)} aria-label="Close participants"><X size={19} /></button></header>
+        <div className="participant-list">{participants.map((member, index) => {
           const self = member.id ? member.id === socket?.id : member.name === session.username;
           return <div className="participant" key={member.id || index}>
             <div className="avatar" data-avatar-color={self ? avatarColor : undefined} aria-hidden="true">{getAvatarInitials(member.name)}</div>

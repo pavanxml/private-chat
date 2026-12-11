@@ -148,7 +148,7 @@ router.post('/room/:id/join', validateRoomId, run(async (req, res) => {
   );
   if (!room) throw new AppError('Room not found.', 404);
   if (!room.owner_access_id) throw new AppError('This chat room has been closed by the admin.', 410);
-  return startGuestSession(res, room, { id: room.owner_access_id, username: displayName }, displayName);
+  return startGuestSession(res, room, { id: room.owner_access_id, username: displayName }, displayName, req.body?.previousGuestToken);
 }));
 
 router.get('/room/:id/invites', validateRoomId, run(async (req, res, next) => {
