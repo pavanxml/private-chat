@@ -4,7 +4,7 @@ import { ArrowDown, AudioLines, Bell, BellOff, LogOut, MessageCircle, MessageCir
 import ChatSettings, { getAvatarInitials, useChatAvatar } from '@/components/ChatSettings';
 import MessageBubble, { type MessageAction } from '@/components/MessageBubble';
 import MessageActionDialog from '@/components/MessageActionDialog';
-import MessageInput from '@/components/MessageInput';
+import MessageInput, { type MessageInputHandle } from '@/components/MessageInput';
 import CallPanel from '@/components/CallPanel';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/Toast';
@@ -16,6 +16,7 @@ import { useRoomNotifications } from '@/hooks/useRoomNotifications';
 import client, { extractErrorMessage } from '@/api/client';
 import { readOwnerToken } from '@/api/phoneRooms';
 import type { ChatMessage } from '@/types';
+import './mentions.css';
 
 const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const deletedNoticeLifetime = 60 * 60 * 1000;
@@ -67,6 +68,7 @@ function Room({ session }: { session: Guest }) {
   const [nearEnd, setNearEnd] = useState(true);
   const nearEndRef = useRef(true);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const messageInput = useRef<MessageInputHandle>(null);
 
   const leave = useCallback(() => { logout(); navigate(session.ownerAccess ? '/my-room' : '/'); }, [logout, navigate, session.ownerAccess]);
   const error = useCallback((reason: unknown) => showToast(extractErrorMessage(reason), 'error'), [showToast]);
@@ -82,6 +84,12 @@ function Room({ session }: { session: Guest }) {
   const alerts = useRoomNotifications(socket, session.roomId, session.roomCode, session.token);
   const leaveWithCleanup = () => { calls.end(); void alerts.disable().catch(() => {}); leave(); };
   const others = members.filter((member) => member.id !== socket?.id);
+  const ownPresenceId = members.find((member) => member.id === socket?.id)?.presenceId;
+  const mentionMembers = features.mentions && connected
+    ? others.filter((member) => member.presenceId && member.presenceId !== ownPresenceId)
+      .filter((member, index, people) => people.findIndex(({ presenceId }) => presenceId === member.presenceId) === index)
+    : [];
+  const mentionByPresence = new Map(mentionMembers.map((member) => [member.presenceId, member]));
   const canCall = features.calls && connected && !calls.call && others.some(({ id }) => Boolean(id));
   useEffect(() => {
     if (peerRecording) showToast('The other participant is recording this video call.', 'info');
@@ -207,11 +215,13 @@ function Room({ session }: { session: Guest }) {
                   Date.parse(message.created_at) - Date.parse(previous.created_at) < 120000);
                 const own = message.owned ?? isOwnMessage(message.sender_name, message.socket_id);
                 const canChange = connected && features.messageActions && message.owned;
+                const sender = !own && message.sender_presence_id ? mentionByPresence.get(message.sender_presence_id) : undefined;
                 return <Fragment key={message.id}>
                   {!sameDay(message, previous) && <div className="thread-date">{day.format(new Date(message.created_at))}</div>}
                   <MessageBubble message={message} own={own} grouped={grouped} roomId={session.roomId}
                     senderOnline={connected && onlineSenders.has(message.sender_presence_id ?? message.socket_id ?? '')}
-                    privateAttachments={features.attachments}
+                    privateAttachments={features.attachments} recipientId={ownPresenceId}
+                    onMention={sender ? () => messageInput.current?.mention(sender) : undefined}
                     onCopy={message.message_type === 'text' && navigator.clipboard
                       ? () => void copyMessage(message.content) : undefined}
                     onAction={canChange ? (action) => setSelectedAction({ action, message }) : undefined} />
@@ -225,7 +235,7 @@ function Room({ session }: { session: Guest }) {
           <CallPanel controller={calls} onRecordingNotice={showToast} />
         </div>
         <div className="room-typing" aria-live="polite">{typingUsers.length > 0 && <><AudioLines size={15} />{typingUsers.join(', ')} {typingUsers.length === 1 ? 'is' : 'are'} typing…</>}</div>
-        <MessageInput onSend={chat.sendMessage} onFileSelect={file} onVoice={voice} voiceEnabled={features.voice}
+        <MessageInput ref={messageInput} mentionMembers={mentionMembers} onSend={chat.sendMessage} onFileSelect={file} onVoice={voice} voiceEnabled={features.voice}
           onTypingStart={chat.startTyping} onTypingStop={chat.stopTyping} onError={error} disabled={!connected} />
       </main>
       {panel && <button className="room-scrim" type="button" aria-label="Close participants" onClick={() => setPanel(false)} />}

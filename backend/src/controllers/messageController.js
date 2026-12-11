@@ -3,9 +3,37 @@ const { AppError } = require('../middleware/errorHandler');
 const { unlink } = require('node:fs/promises');
 const path = require('node:path');
 const logger = require('../utils/logger');
+const { keepEditedMentions } = require('../utils/mentions');
 
 const changedFields = `m.id, m.sender_name, m.socket_id, m.sender_session_id AS sender_presence_id, m.content, m.message_type,
-                       m.file_url, m.file_name, m.file_size, m.created_at, m.edited_at, m.deleted_at`;
+                       m.file_url, m.file_name, m.file_size, m.created_at, m.edited_at, m.deleted_at, m.mentions`;
+
+async function editTextMessage(authorizedMessage, params, content) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [message] } = await client.query(
+      `SELECT message.id, message.content, message.mentions ${authorizedMessage}
+       AND message.message_type = 'text' AND message.deleted_at IS NULL
+       FOR UPDATE OF message FOR SHARE OF room, credential`, params
+    );
+    if (!message) throw new AppError('This message is unavailable for that action.', 404);
+    const mentions = keepEditedMentions(message.content, content, message.mentions);
+    const result = await client.query(
+      `UPDATE messages m SET content = $2, mentions = $3, edited_at = CASE
+         WHEN m.content = $2 THEN m.edited_at ELSE clock_timestamp() END
+       WHERE m.id = $1 RETURNING ${changedFields}`,
+      [message.id, content, mentions?.length ? JSON.stringify(mentions) : null]
+    );
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 
 /**
  * GET /api/rooms/:id/messages
@@ -76,7 +104,7 @@ async function changeMessage(req, res, next) {
            AND message.message_type <> 'system'
            FOR UPDATE OF message FOR SHARE OF room, credential
          ), changed AS (
-           UPDATE messages m SET content = '', file_url = NULL, file_name = NULL, file_size = NULL,
+           UPDATE messages m SET content = '', mentions = NULL, file_url = NULL, file_name = NULL, file_size = NULL,
              deleted_at = COALESCE(m.deleted_at, clock_timestamp())
            FROM target WHERE m.id = target.id
            RETURNING ${changedFields}, target.file_url AS removed_file
@@ -84,15 +112,7 @@ async function changeMessage(req, res, next) {
            DELETE FROM voice_notes WHERE message_id IN (SELECT id FROM changed)
          )
          SELECT * FROM changed`, params)
-      : await pool.query(
-        `WITH target AS (
-           SELECT message.id ${authorizedMessage}
-           AND message.message_type = 'text' AND message.deleted_at IS NULL
-           FOR UPDATE OF message FOR SHARE OF room, credential
-         )
-         UPDATE messages m SET content = $5, edited_at = CASE
-           WHEN m.content = $5 THEN m.edited_at ELSE clock_timestamp() END
-         FROM target WHERE m.id = target.id RETURNING ${changedFields}`, [...params, content]);
+      : await editTextMessage(authorizedMessage, params, content);
 
     if (!result.rows.length) throw new AppError('This message is unavailable for that action.', 404);
     const { removed_file: removedFile, ...message } = result.rows[0];

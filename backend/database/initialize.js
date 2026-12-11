@@ -29,8 +29,8 @@ async function initializeDatabase(pool, bootstrapAdminHash) {
         AND (
           SELECT count(*) FROM pg_attribute
           WHERE attrelid = to_regclass('messages') AND NOT attisdropped
-            AND attname IN ('sender_session_id', 'edited_at', 'deleted_at')
-        ) = 3
+            AND attname IN ('sender_session_id', 'edited_at', 'deleted_at', 'mentions')
+        ) = 4
         AND EXISTS (
           SELECT 1 FROM pg_constraint
           WHERE conrelid = to_regclass('messages') AND conname = 'messages_media_type_check'

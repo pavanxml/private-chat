@@ -1,6 +1,6 @@
-import { useId, useRef } from 'react';
-import { Check, Copy, Ellipsis, Pencil, Trash2 } from 'lucide-react';
-import type { ChatMessage } from '@/types';
+import { useId, useRef, type ReactNode } from 'react';
+import { AtSign, Check, Copy, Ellipsis, Pencil, Trash2 } from 'lucide-react';
+import type { ChatMention, ChatMessage } from '@/types';
 import VoiceMessage from './VoiceMessage';
 import ChatAttachment from './ChatAttachment';
 
@@ -13,17 +13,20 @@ interface Props {
   roomId: number;
   privateAttachments: boolean;
   asAdmin?: boolean;
+  recipientId?: string;
+  onMention?: () => void;
   onAction?: (action: MessageAction) => void;
   onCopy?: () => void;
 }
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const emojiOnly = /^\s*[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\uFE0F\u200D\u20E3\s]+$/u;
 
-function MessageOptions({ own, editable, onCopy, onAction }: {
+function MessageOptions({ own, editable, onCopy, onAction, onMention }: {
   own: boolean;
   editable: boolean;
   onCopy?: Props['onCopy'];
   onAction?: Props['onAction'];
+  onMention?: Props['onMention'];
 }) {
   const menu = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -56,6 +59,7 @@ function MessageOptions({ own, editable, onCopy, onAction }: {
       </button>
       <dialog ref={menu} id={menuId} className="message-options-menu" aria-label="Message options"
         onClick={(event) => { if (event.target === event.currentTarget) menu.current?.close(); }}>
+        {onMention && <button type="button" onClick={() => choose(onMention)}><AtSign size={16} aria-hidden="true" /> Mention</button>}
         {onCopy && <button type="button" onClick={() => choose(onCopy)}><Copy size={16} aria-hidden="true" /> Copy message</button>}
         {onAction && editable && (
           <button type="button" onClick={() => choose(() => onAction('edit'))}><Pencil size={16} aria-hidden="true" /> Edit message</button>
@@ -70,8 +74,26 @@ function MessageOptions({ own, editable, onCopy, onAction }: {
   );
 }
 
-export default function MessageBubble({ message, own, grouped, senderOnline, roomId, privateAttachments, asAdmin, onAction, onCopy }: Props) {
+function messageText(content: string, mentions: ChatMention[] | null | undefined, recipientId?: string) {
+  if (!mentions?.length) return content;
+  const text: ReactNode[] = [];
+  let offset = 0;
+  for (const { id, start, end } of mentions) {
+    text.push(content.slice(offset, start),
+      <mark key={start} className="message-mention" data-mentioned-you={id === recipientId}>
+        {content.slice(start, end)}
+      </mark>);
+    offset = end;
+  }
+  text.push(content.slice(offset));
+  return text;
+}
+
+export default function MessageBubble({
+  message, own, grouped, senderOnline, roomId, privateAttachments, asAdmin, recipientId, onAction, onCopy, onMention,
+}: Props) {
   if (message.message_type === 'system') return <p className="chat-system">{message.content}</p>;
+  const mentionedYou = Boolean(recipientId && !message.deleted_at && message.mentions?.some(({ id }) => id === recipientId));
   return (
     <div className={`message-row ${own ? 'message-own' : ''} ${grouped ? 'message-grouped' : ''}`}>
       {!own && (
@@ -88,17 +110,19 @@ export default function MessageBubble({ message, own, grouped, senderOnline, roo
               target.closest('a, button, audio, video') || window.getSelection()?.toString()) return;
           event.currentTarget.querySelector<HTMLButtonElement>('.message-options-button')?.click();
         }}>
-          {(onAction || onCopy) && !message.deleted_at && (
-            <MessageOptions own={own} editable={message.message_type === 'text'} onAction={onAction} onCopy={onCopy} />
+          {(onAction || onCopy || onMention) && !message.deleted_at && (
+            <MessageOptions own={own} editable={message.message_type === 'text'} onAction={onAction} onCopy={onCopy} onMention={onMention} />
           )}
           <div className={`message-bubble ${message.deleted_at ? 'message-deleted' : message.message_type === 'text' && emojiOnly.test(message.content) ? 'emoji-message' : ''}`}>
             {message.deleted_at ? <p>Message deleted</p> :
               message.message_type === 'voice' ? <VoiceMessage roomId={roomId} id={message.id} asAdmin={asAdmin} /> :
                 (message.message_type === 'image' || message.message_type === 'file') && message.file_url ?
-                  <ChatAttachment message={message} roomId={roomId} privateAttachments={privateAttachments} asAdmin={asAdmin} /> : <p>{message.content}</p>}
+                  <ChatAttachment message={message} roomId={roomId} privateAttachments={privateAttachments} asAdmin={asAdmin} /> :
+                    <p>{messageText(message.content, message.mentions, recipientId)}</p>}
           </div>
         </div>
         <div className="message-time">
+          {mentionedYou && <span className="message-mentioned-you">Mentioned you</span>}
           {message.edited_at && !message.deleted_at && <span>Edited</span>}
           <time dateTime={message.created_at}>{time.format(new Date(message.created_at))}</time>
           {own && !message.deleted_at && <Check size={13} aria-label="Sent" />}

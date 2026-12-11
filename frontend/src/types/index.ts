@@ -38,12 +38,19 @@ export interface GeneratedCredential extends Credential {
   joinUrl: string;
 }
 
+export interface ChatMention {
+  id: string;
+  start: number;
+  end: number;
+}
+
 export interface ChatMessage {
   id: number;
   sender_name: string;
   sender_presence_id?: string | null;
   socket_id?: string | null;
   content: string;
+  mentions?: ChatMention[] | null;
   message_type: 'text' | 'system' | 'image' | 'file' | 'voice';
   file_url?: string | null;
   file_name?: string | null;

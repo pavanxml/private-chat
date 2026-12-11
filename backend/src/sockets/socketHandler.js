@@ -9,6 +9,7 @@ const attachCalls = require('./calls');
 const { guestSessionId } = require('../middleware/auth');
 const { notifyRoom } = require('../controllers/pushController');
 const { normalizeDisplayName, displayNameError } = require('../utils/displayName');
+const { roomMentions } = require('../utils/mentions');
 
 function broadcastPresence(io, roomChannel, roomId) {
   const members = Array.from(roomPresence.get(roomId) || [], ([id, user]) => ({
@@ -102,7 +103,7 @@ function initSocket(io) {
     expiresTimer.unref();
     socket.once('disconnect', () => clearTimeout(expiresTimer));
     const ready = () => socket.emit('room:ready', {
-      calls: true, voice: true, attachments: true, messageActions: true, profileNames: true, iceServers: env.WEBRTC_ICE_SERVERS,
+      calls: true, voice: true, attachments: true, messageActions: true, profileNames: true, mentions: true, iceServers: env.WEBRTC_ICE_SERVERS,
     });
     socket.on('room:status', ready);
     broadcastPresence(io, roomChannel, roomId);
@@ -168,11 +169,12 @@ function initSocket(io) {
           return;
         }
 
+        const mentions = roomMentions(content, payload?.mentions, roomPresence.get(roomId), sessionId);
         const result = await pool.query(
-          `INSERT INTO messages (room_id, sender_name, socket_id, content, message_type, sender_session_id)
-           VALUES ($1, $2, $3, $4, 'text', $5)
-           RETURNING id, sender_name, socket_id, sender_session_id AS sender_presence_id, content, message_type, created_at`,
-          [roomId, socket.user.displayName, socket.id, content, sessionId]
+          `INSERT INTO messages (room_id, sender_name, socket_id, content, message_type, sender_session_id, mentions)
+           VALUES ($1, $2, $3, $4, 'text', $5, $6)
+           RETURNING id, sender_name, socket_id, sender_session_id AS sender_presence_id, content, message_type, created_at, mentions`,
+          [roomId, socket.user.displayName, socket.id, content, sessionId, mentions.length ? JSON.stringify(mentions) : null]
         );
 
         io.to(roomChannel).emit('message:new', result.rows[0]);

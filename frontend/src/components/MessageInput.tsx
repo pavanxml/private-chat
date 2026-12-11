@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState, Suspense, lazy } from 'react';
+import { useEffect, useId, useImperativeHandle, useRef, useState, forwardRef, Suspense, lazy } from 'react';
 import { AudioLines, Camera, ImagePlus, Mic, Paperclip, Plus, Send, Smile, Square, Trash2, X } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
+import { useMentionDraft } from '@/hooks/useMentionDraft';
+import type { RoomMember } from '@/hooks/useChatSocket';
+import type { ChatMention } from '@/types';
 import ChatCamera from './ChatCamera';
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
@@ -18,7 +21,8 @@ const photoTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 const attachmentLimit = 20 * 1024 * 1024;
 
 interface Props {
-  onSend: (content: string) => Promise<void>;
+  onSend: (content: string, mentions: ChatMention[]) => Promise<void>;
+  mentionMembers: RoomMember[];
   onFileSelect: (file: File) => Promise<void>;
   onVoice: (audio: Blob) => Promise<void>;
   onTypingStart: () => void;
@@ -30,8 +34,15 @@ interface Props {
 
 type Recording = { recorder: MediaRecorder; stream: MediaStream; timer: number; discard: boolean };
 
-export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingStart, onTypingStop, onError, disabled, voiceEnabled }: Props) {
-  const [value, setValue] = useState('');
+export type MessageInputHandle = { mention: (member: RoomMember) => void };
+
+const MessageInput = forwardRef<MessageInputHandle, Props>(function MessageInput({
+  onSend, mentionMembers, onFileSelect, onVoice, onTypingStart, onTypingStop, onError, disabled, voiceEnabled,
+}, ref) {
+  const draft = useMentionDraft(mentionMembers);
+  const { value, options, activeIndex } = draft;
+  const mentionListId = useId();
+  const mentionList = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
   const [showAttachments, setShowAttachments] = useState(false);
@@ -52,6 +63,30 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
   const recording = useRef<Recording>();
   const mounted = useRef(false);
   const typing = useRef<number>();
+
+  const trackTyping = () => {
+    onTypingStart();
+    clearTimeout(typing.current);
+    typing.current = window.setTimeout(onTypingStop, 1500);
+  };
+
+  function insertMention(member: RoomMember, start?: number) {
+    const field = textRef.current;
+    if (!field || disabled || pending) return;
+    const caret = draft.insert(member, start ?? field.selectionStart, field.selectionEnd, start === undefined);
+    if (caret === undefined) return;
+    trackTyping();
+    requestAnimationFrame(() => {
+      field.focus();
+      field.setSelectionRange(caret, caret);
+    });
+  }
+
+  useImperativeHandle(ref, () => ({ mention: insertMention }));
+
+  useEffect(() => {
+    mentionList.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex]);
 
   useEffect(() => {
     mounted.current = true;
@@ -97,13 +132,18 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
     const end = field?.selectionEnd ?? start;
     const draft = value.slice(0, start) + emoji + value.slice(end);
     if (draft.length > 4000) return;
-    setValue(draft);
+    updateMessage(draft);
     setShowEmoji(false);
     requestAnimationFrame(() => {
       field?.focus();
       field?.setSelectionRange(start + emoji.length, start + emoji.length);
     });
   };
+
+  function updateMessage(content: string, position: number | null = null) {
+    draft.update(content, position);
+    trackTyping();
+  }
 
   const perform = async (task: () => Promise<void>) => {
     setPending(true);
@@ -132,10 +172,11 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
 
   const send = () => {
     if (pending || disabled || !value.trim()) return;
-    const draft = value;
+    const sentText = value;
+    const { content, mentions } = draft.outgoing();
     void perform(async () => {
-      await onSend(draft.trim());
-      setValue((current) => current === draft ? '' : current);
+      await onSend(content, mentions);
+      draft.clear(sentText);
       onTypingStop();
     });
   };
@@ -234,6 +275,17 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
         </div>
       ) : (
         <div className="composer-row message-composer">
+          {!pending && options.length > 0 && (
+            <div id={mentionListId} ref={mentionList} className="composer-mention-list" role="listbox" aria-label="Mention a room member">
+              {options.map((member, index) => (
+                <button key={member.presenceId} type="button" role="option" id={`${mentionListId}-${index}`}
+                  tabIndex={-1} aria-selected={index === activeIndex} onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => insertMention(member, draft.start)}>
+                  <span aria-hidden="true">@</span>{member.name}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="attachment-control" ref={attachmentsRef} onKeyDown={(event) => {
             if (event.key === 'Escape' && showAttachments) {
               setShowAttachments(false);
@@ -254,6 +306,9 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
             </div>
           </div>
           <textarea ref={textRef} rows={1} maxLength={4000} value={value} placeholder={disabled ? 'Connecting…' : 'Message'} aria-label="Message" enterKeyHint="send"
+            aria-autocomplete={mentionMembers.length ? 'list' : undefined}
+            aria-controls={!pending && options.length ? mentionListId : undefined}
+            aria-activedescendant={!pending && options.length ? `${mentionListId}-${activeIndex}` : undefined}
             onPaste={(event) => {
               const image = Array.from(event.clipboardData.files).find((file) => file.type.startsWith('image/')) ??
                 Array.from(event.clipboardData.items).find((item) => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile();
@@ -263,13 +318,33 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
               }
             }}
             onChange={(event) => {
-              setValue(event.target.value);
-              onTypingStart();
-              clearTimeout(typing.current);
-              typing.current = window.setTimeout(onTypingStop, 1500);
+              updateMessage(event.currentTarget.value, event.currentTarget.selectionStart);
             }}
+            onSelect={(event) => {
+              const { selectionStart, selectionEnd } = event.currentTarget;
+              draft.moveCaret(selectionStart === selectionEnd ? selectionStart : null);
+            }}
+            onBlur={() => draft.moveCaret(null)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
+              if (event.nativeEvent.isComposing) return;
+              if (!pending && options.length > 0) {
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  draft.moveOption(event.key === 'ArrowDown' ? 1 : -1);
+                  return;
+                }
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  draft.moveCaret(null);
+                  return;
+                }
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  insertMention(options[activeIndex], draft.start);
+                  return;
+                }
+              }
+              if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); }
             }} />
           <div className="emoji-control" ref={pickerRef}>
             <button className="chat-icon" aria-label="Choose an emoji" aria-expanded={showEmoji}
@@ -297,8 +372,10 @@ export default function MessageInput({ onSend, onFileSelect, onVoice, onTypingSt
             onClick={send}><Send size={18} /></button>
         </div>
       )}
-      <small className="composer-help" data-idle={!pending && !photo}>{pending ? 'Sending…' : photo ? 'Only room members can see your photo.' : 'Enter to send · Paste a photo to attach it'}</small>
+      <small className="composer-help" data-idle={!pending && !photo}>{pending ? 'Sending…' : photo ? 'Only room members can see your photo.' : 'Enter to send · Paste a photo to attach it'}{!pending && !photo && mentionMembers.length > 0 && ' · Type @ to mention'}</small>
       {showCamera && <ChatCamera onClose={() => setShowCamera(false)} sendPhoto={onFileSelect} disabled={disabled} />}
     </div>
   );
-}
+});
+
+export default MessageInput;

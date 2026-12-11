@@ -1,10 +1,10 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import type { Socket } from 'socket.io-client';
 import { connectSocket, disconnectSocket } from '@/api/socket';
-import type { ChatMessage } from '@/types';
+import type { ChatMention, ChatMessage } from '@/types';
 
 export type RoomMember = { id: string; name: string; presenceId?: string };
-type Features = { calls: boolean; voice: boolean; attachments: boolean; messageActions: boolean; profileNames?: boolean; iceServers: RTCIceServer[] };
+type Features = { calls: boolean; voice: boolean; attachments: boolean; messageActions: boolean; profileNames?: boolean; mentions?: boolean; iceServers: RTCIceServer[] };
 
 const baseFeatures: Features = { calls: false, voice: false, attachments: false, messageActions: false, iceServers: [] };
 
@@ -91,9 +91,9 @@ export function useChatSocket({ token, onRoomClosed }: Options) {
     };
   }, [onRoomClosed, token]);
 
-  const sendMessage = useCallback(async (content: string) => {
+  const sendMessage = useCallback(async (content: string, mentions: ChatMention[] = []) => {
     if (!socket?.connected) throw new Error('Reconnect to the room to send messages.');
-    const ack = await socket.timeout(10000).emitWithAck('message:send', { content });
+    const ack = await socket.timeout(10000).emitWithAck('message:send', { content, mentions });
     if (!ack?.success) throw new Error(ack?.message || 'Could not send the message.');
     if (ack.data) setMessages((current) => mergeMessages(current, [ack.data]));
   }, [socket]);
