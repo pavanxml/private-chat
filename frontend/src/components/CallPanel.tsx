@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { CircleDot, GripVertical, Maximize2, Mic, MicOff, Minimize2, MonitorOff, MonitorUp, Phone, PhoneOff, PictureInPicture2, Square, Video, VideoOff } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { CircleDot, GripVertical, Maximize2, Mic, MicOff, Minimize2, MonitorOff, MonitorUp, Phone, PhoneOff, PictureInPicture2, Smile, Sparkles, Square, Video, VideoOff } from 'lucide-react';
+import { callBackgrounds, callEmojis, callFilters, originalCamera, type CallEmoji, type CameraEffects } from '@/call-effects/options';
 import type { useRoomCall } from '@/hooks/useRoomCall';
 import { useCallRecorder } from '@/hooks/useCallRecorder';
 import { getAvatarInitials } from './ChatSettings';
+import './call-effects.css';
 
 function Media({ stream, local, video, screen }: { stream: MediaStream; local?: boolean; video: boolean; screen?: boolean }) {
   const ref = useRef<HTMLMediaElement>(null);
@@ -63,22 +65,28 @@ function CallDuration({ startedAt }: { startedAt: number }) {
   </time>;
 }
 
-function CallButton({ label, onClick, tone, pressed, disabled, children }: {
+function CallButton({ label, onClick, tone, pressed, expanded, controls, disabled, children }: {
   label: string;
   onClick: () => void;
   tone?: 'answer' | 'end';
   pressed?: boolean;
+  expanded?: boolean;
+  controls?: string;
   disabled?: boolean;
   children: ReactNode;
 }) {
   return <button type="button" className="call-button" data-tone={tone} aria-label={label} title={label}
-    aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+    aria-pressed={pressed} aria-expanded={expanded} aria-controls={controls} disabled={disabled} onClick={onClick}>
     {children}<span>{label}</span>
   </button>;
 }
 
 function CallCard({ call, controller, onRecordingNotice }: { call: Call; controller: Controller; onRecordingNotice: RecordingNotice }) {
-  const { accept, end, toggle, screenShare } = controller;
+  const { accept, end, toggle, screenShare, effects, applyCameraEffect, reactions } = controller;
+  const effectMenuId = useId();
+  const [menu, setMenu] = useState<'effects' | 'reactions'>();
+  const [effectSection, setEffectSection] = useState<'filter' | 'background'>('filter');
+  const backgroundFile = useRef<HTMLInputElement>(null);
   const [savedView] = useState(() => readCallView(call.id));
   const [mini, setMini] = useState(savedView?.mini ?? false);
   const [nativeFullScreen, setNativeFullScreen] = useState(false);
@@ -99,7 +107,10 @@ function CallCard({ call, controller, onRecordingNotice }: { call: Call; control
   const movable = showStage && !fullScreen;
   const minimized = mini && movable;
   const sharing = Boolean(screenShare.stream);
-  const preview = screenShare.stream ?? (call.cameraOff ? undefined : call.local);
+  const preview = screenShare.stream ?? (call.cameraOff ? undefined : effects.preview ?? call.local);
+  const inVideoCall = video && call.phase === 'connected';
+  const canUseEffects = inVideoCall && effects.supported && Boolean(call.local) && !call.cameraOff && !sharing && !screenShare.busy;
+  const visibleMenu = menu === 'effects' ? canUseEffects : menu === 'reactions' && inVideoCall && reactions.ready;
   const status = {
     incoming: `Incoming ${call.mode} call`,
     calling: call.id ? `Calling · ${call.mode}` : 'Getting ready…',
@@ -215,6 +226,13 @@ function CallCard({ call, controller, onRecordingNotice }: { call: Call; control
   }
 
   function fullScreenKeys(event: KeyboardEvent<HTMLElement>) {
+    if (visibleMenu && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      setMenu(undefined);
+      event.currentTarget.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
+      return;
+    }
     if (!fullScreen) return;
     if (viewportFullScreen && event.key === 'Escape') {
       event.stopPropagation();
@@ -288,9 +306,58 @@ function CallCard({ call, controller, onRecordingNotice }: { call: Call; control
           {preview && (
             <div className="call-preview"><Media stream={preview} local video screen={sharing} /><span>{sharing ? 'Screen' : 'You'}</span></div>
           )}
+          {reactions.reaction && (
+            <div className="call-reaction" key={reactions.reaction.id} role="status" data-own={reactions.reaction.own}>
+              <span aria-hidden="true">{reactions.reaction.emoji}</span>
+              <span className="sr-only">{reactions.reaction.own ? 'You sent' : call.name + ' sent'} {callEmojis[reactions.reaction.emoji]}</span>
+            </div>
+          )}
         </div>
       )}
       {!video && call.remote && <Media stream={call.remote} video={false} />}
+      {visibleMenu && (
+      <div id={effectMenuId} className="call-effect-picker" role="group" aria-label={menu === 'effects' ? 'Camera effects' : 'Call reactions'}>
+          {menu === 'effects' ? (
+            <>
+              <div className="call-effect-tabs" role="group" aria-label="Effect category">
+                <button type="button" aria-pressed={effectSection === 'filter'} onClick={() => setEffectSection('filter')}>Filters</button>
+                <button type="button" aria-pressed={effectSection === 'background'} onClick={() => setEffectSection('background')}>Backgrounds</button>
+                {(effects.settings.filter !== 'original' || effects.settings.background !== 'original') &&
+                  <button type="button" disabled={effects.busy} onClick={() => applyCameraEffect(originalCamera)}>Reset effects</button>}
+              </div>
+              <div className="call-effect-options" role="group" aria-label={effectSection === 'filter' ? 'Filters' : 'Backgrounds'} aria-busy={effects.busy}>
+                {Object.entries(effectSection === 'filter' ? callFilters : callBackgrounds).map(([value, label]) => (
+                  <button key={value} type="button" aria-pressed={effects.settings[effectSection] === value} disabled={effects.busy}
+                    onClick={() => {
+                      if (value === 'photo') backgroundFile.current?.click();
+                      else if (effectSection === 'filter') applyCameraEffect({ ...effects.settings, filter: value as CameraEffects['filter'] });
+                      else applyCameraEffect({ filter: effects.settings.filter, background: value as CameraEffects['background'] });
+                    }}>
+                    <span className="call-effect-swatch" data-effect={value} aria-hidden="true" />{label}
+                  </button>
+                ))}
+                {effects.busy && <span className="call-effect-loading" role="status">Applying effect…</span>}
+              </div>
+              <input ref={backgroundFile} hidden type="file" accept="image/jpeg,image/png,image/webp"
+                aria-label="Choose a background photo" onChange={(event) => {
+                  const photo = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (photo) applyCameraEffect({ ...effects.settings, background: 'photo', photo });
+                }} />
+            </>
+          ) : (
+            <div className="call-emoji-options" role="group" aria-label="Send a reaction">
+              {Object.entries(callEmojis).map(([emoji, label]) => (
+                <button type="button" key={emoji} aria-label={label} title={label} onClick={() => {
+                  reactions.send(emoji as CallEmoji);
+                  setMenu(undefined);
+                  panelRef.current?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
+                }}>{emoji}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="call-actions">
         {incoming && <CallButton label="Answer" tone="answer" onClick={() => void accept()}>
           {video ? <Video size={18} /> : <Phone size={18} />}
@@ -305,9 +372,21 @@ function CallCard({ call, controller, onRecordingNotice }: { call: Call; control
             {call.cameraOff ? <VideoOff size={18} /> : <Video size={18} />}
           </CallButton>
         )}
-        {video && call.phase === 'connected' && screenShare.supported && (
-          <CallButton label={sharing ? 'Stop sharing' : 'Share screen'} pressed={sharing} disabled={screenShare.busy}
-            onClick={() => { void screenShare.toggle(); }}>
+        {inVideoCall && effects.supported && (
+          <CallButton label="Effects" expanded={visibleMenu && menu === 'effects'} controls={visibleMenu ? effectMenuId : undefined}
+            disabled={!canUseEffects} onClick={() => setMenu((current) => current === 'effects' ? undefined : 'effects')}>
+            <Sparkles size={18} />
+          </CallButton>
+        )}
+        {inVideoCall && (
+          <CallButton label="Reactions" expanded={visibleMenu && menu === 'reactions'} controls={visibleMenu ? effectMenuId : undefined}
+            disabled={!reactions.ready} onClick={() => setMenu((current) => current === 'reactions' ? undefined : 'reactions')}>
+            <Smile size={18} />
+          </CallButton>
+        )}
+        {inVideoCall && screenShare.supported && (
+          <CallButton label={sharing ? 'Stop sharing' : 'Share screen'} pressed={sharing} disabled={screenShare.busy || effects.busy}
+            onClick={() => { setMenu(undefined); controller.toggleScreenShare(); }}>
             {sharing ? <MonitorOff size={18} /> : <MonitorUp size={18} />}
           </CallButton>
         )}

@@ -1,0 +1,5 @@
+MediaPipe Tasks Vision, BlazeFace Short-Range, and Selfie Segmentation are Google MediaPipe components distributed under the Apache License, Version 2.0.
+
+Models bundled here are unmodified:
+https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite
+https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite

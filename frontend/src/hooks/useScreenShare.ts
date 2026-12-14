@@ -18,6 +18,7 @@ export function useScreenShare(peer: RefObject<RTCPeerConnection>, notify: (mess
   const [stream, setStream] = useState<MediaStream>();
   const [busy, setBusy] = useState(false);
   const supported = typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+  const isSharing = useCallback(() => Boolean(active.current || pending.current), []);
 
   const clear = useCallback(() => {
     const share = active.current;
@@ -95,5 +96,5 @@ export function useScreenShare(peer: RefObject<RTCPeerConnection>, notify: (mess
     }
   };
 
-  return { stream, busy, supported, toggle, clear };
+  return { stream, busy, supported, toggle, clear, isSharing };
 }

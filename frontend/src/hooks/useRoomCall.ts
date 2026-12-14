@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
+import type { CameraEffects } from '@/call-effects/options';
+import { useCameraEffects } from './useCameraEffects';
+import { useCallReactions } from './useCallReactions';
 import { useScreenShare } from './useScreenShare';
 
 export type CallMode = 'audio' | 'video';
@@ -57,6 +60,10 @@ export function useRoomCall(socket: Socket | null, roomId: number, notify: (mess
   const peer = useRef<RTCPeerConnection | null>(null);
   const screenShare = useScreenShare(peer, notify);
   const clearScreenShare = screenShare.clear;
+  const effects = useCameraEffects(peer, () => !screenShare.isSharing(), notify);
+  const { active: renderedCamera, cancelPending: cancelCameraEffect, clear: clearCameraEffects } = effects;
+  const reactions = useCallReactions();
+  const { attach: attachReactions, clear: clearReactions } = reactions;
   const candidates = useRef<RTCIceCandidateInit[]>([]);
   const connectionTimer = useRef<ReturnType<typeof setTimeout>>();
   const update = useCallback((next: Call | null) => {
@@ -77,10 +84,12 @@ export function useRoomCall(socket: Socket | null, roomId: number, notify: (mess
     clearTimeout(connectionTimer.current);
     const connection = peer.current;
     peer.current = null;
+    cancelCameraEffect();
     clearScreenShare();
+    clearReactions();
     connection?.close();
     candidates.current = [];
-  }, [clearScreenShare]);
+  }, [cancelCameraEffect, clearReactions, clearScreenShare]);
 
   const finish = useCallback((reason?: string) => {
     const active = current.current;
@@ -89,9 +98,10 @@ export function useRoomCall(socket: Socket | null, roomId: number, notify: (mess
     remember(reason === 'ended' && !socket?.connected && saved?.id === active?.id && saved
       ? { ...saved, end: true } : null);
     closePeer();
+    clearCameraEffects();
     active?.local?.getTracks().forEach((track) => track.stop());
     update(null);
-  }, [closePeer, remember, socket, update]);
+  }, [clearCameraEffects, closePeer, remember, socket, update]);
 
   const fail = useCallback((error: unknown) => {
     if (!current.current) return;
@@ -161,8 +171,12 @@ export function useRoomCall(socket: Socket | null, roomId: number, notify: (mess
       }
       if (connection.connectionState === 'failed') fail(new Error('The network could not connect this call.'));
     };
-    for (const track of active.local.getTracks()) connection.addTrack(track, active.local);
-  }, [fail, socket, update]);
+    if (active.mode === 'video') attachReactions(connection);
+    for (const track of active.local.getTracks()) {
+      const rendered = renderedCamera.current?.track;
+      connection.addTrack(track.kind === 'video' && rendered?.readyState === 'live' ? rendered : track, active.local);
+    }
+  }, [attachReactions, fail, renderedCamera, socket, update]);
 
   useEffect(() => {
     if (!socket) return;
@@ -375,6 +389,7 @@ export function useRoomCall(socket: Socket | null, roomId: number, notify: (mess
     if (!tracks.length) return;
     const enabled = !tracks[0].enabled;
     tracks.forEach((track) => { track.enabled = enabled; });
+    if (type === 'video' && renderedCamera.current) renderedCamera.current.track.enabled = enabled;
     const settings = type === 'audio' ? { muted: !enabled } : { cameraOff: !enabled };
     if (ticket.current?.id === active.id) remember({ ...ticket.current, ...settings });
     update({ ...active, ...settings });
@@ -385,6 +400,14 @@ export function useRoomCall(socket: Socket | null, roomId: number, notify: (mess
     if (socket?.connected && call?.id && call.mode === 'video') socket.emit('call:recording', { id: call.id, active });
   };
 
-  return { call, start, accept, toggle, screenShare, announceRecording,
+  const applyCameraEffect = (settings: CameraEffects) => {
+    const active = current.current;
+    if (active?.phase === 'connected') void effects.apply(active.local?.getVideoTracks()[0], settings);
+  };
+  const toggleScreenShare = () => {
+    if (!effects.pending.current) void screenShare.toggle();
+  };
+
+  return { call, start, accept, toggle, screenShare, toggleScreenShare, effects, applyCameraEffect, reactions, announceRecording,
     end: () => finish(call?.phase === 'incoming' ? 'declined' : call?.phase === 'calling' ? 'cancelled' : 'ended') };
 }

@@ -26,6 +26,7 @@ function createApp() {
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' }, // allow serving uploaded files
       ...(servesFrontend && { contentSecurityPolicy: { directives: {
+        scriptSrc: ["'self'", "'wasm-unsafe-eval'"], // local MediaPipe camera effects
         imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
         mediaSrc: ["'self'", 'blob:'],
       } } }),
