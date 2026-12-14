@@ -1,15 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import client from '@/api/client';
+import { readyWorker } from '@/serviceWorker';
 import type { ChatMessage } from '@/types';
-
-let worker: Promise<ServiceWorkerRegistration> | undefined;
-function readyWorker() {
-  worker ??= navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
-    .then(() => navigator.serviceWorker.ready)
-    .catch((error) => { worker = undefined; throw error; });
-  return worker;
-}
 
 function decodeKey(value: string) {
   const base64 = value.replace(/-/g, '+').replace(/_/g, '/');

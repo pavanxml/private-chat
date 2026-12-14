@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://private-chat-pavanxml.web.app/sitemap.xml

@@ -156,6 +156,8 @@ html:has(.sign-in)::-webkit-scrollbar { display: none; }
   text-underline-offset: 3px;
 }
 .sign-in-room-link:hover { background: #dff5ec; }
+.sign-in-install .sign-in-room-link { margin-top: 4px; }
+.sign-in-install p { margin-top: 5px; color: #285449; text-align: center; font-size: .8125rem; }
 .owner-room-summary {
   display: grid;
   gap: 4px;

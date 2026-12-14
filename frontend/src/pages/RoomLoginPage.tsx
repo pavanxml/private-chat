@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Link2, LockKeyhole, MessageCirclePlus, UserRound } from 'lucide-react';
 import { SignInError, SignInField, SignInLayout, SignInSubmit } from '@/components/SignInLayout';
+import InstallApp from '@/components/InstallApp';
 import { joinRoomInvite } from '@/api/auth';
 import { extractErrorMessage } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
@@ -35,7 +36,7 @@ function OpenRoomInvite() {
   }
 
   return (
-    <SignInLayout title="Join a room" description="Open your room invite link and have its password ready.">
+    <SignInLayout title="Join a room" description="Message, share photos and voice notes, or make calls in an invite-only room. Open your invite link with the room password ready.">
       <form className="sign-in-form" onSubmit={openInvite}>
         <SignInField icon={Link2} label="Invite link" name="inviteLink" required value={link}
           onChange={(event) => { setLink(event.target.value); setError(''); }}
@@ -44,6 +45,7 @@ function OpenRoomInvite() {
         <SignInSubmit loading={false} label="Open invite" />
       </form>
       <Link className="sign-in-room-link" to="/my-room"><MessageCirclePlus size={17} aria-hidden="true" /> Create or manage my room</Link>
+      <InstallApp />
     </SignInLayout>
   );
 }

@@ -9,6 +9,24 @@
     ],
     "headers": [
       {
+        "regex": "^/(index\\.html)?$",
+        "headers": [
+          {
+            "key": "Link",
+            "value": "<https://private-chat-pavanxml.web.app/>; rel=\"canonical\""
+          }
+        ]
+      },
+      {
+        "regex": "(?i)^/(admin|chat|my-room)(/.*)?$",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex"
+          }
+        ]
+      },
+      {
         "source": "/sw.js",
         "headers": [
           {

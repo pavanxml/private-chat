@@ -437,16 +437,15 @@
   .message-composer .composer-mic, .message-composer .composer-send {
     background: var(--accent);
     color: var(--action-text);
-  }
-  .message-composer .composer-mic {
     padding: 5px;
     background-clip: content-box;
   }
-  .message-composer .composer-mic:hover:not(:disabled) {
+  .message-composer .composer-mic:hover:not(:disabled),
+  .message-composer .composer-send:hover:not(:disabled) {
     background: var(--accent-strong) content-box;
     color: var(--action-text);
   }
-  .message-composer .composer-mic svg { width: 16px; height: 16px; }
+  .message-composer .composer-mic svg, .message-composer .composer-send svg { width: 16px; height: 16px; }
   .message-composer .composer-mic[data-show-voice="false"],
   .message-composer .composer-send[data-show-voice="true"],
   .composer-help[data-idle="true"] { display: none; }
