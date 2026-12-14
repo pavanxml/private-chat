@@ -1,15 +1,17 @@
 const path = require('path');
 const pool = require('../config/db');
 const { AppError } = require('../middleware/errorHandler');
+const { uploadName } = require('../utils/uploads');
 
 async function getAttachment(req, res, next) {
   try {
     const { rows } = await pool.query(
-      'SELECT file_url FROM messages WHERE id = $1 AND room_id = $2 AND message_type IN (\'image\', \'file\')',
+      `SELECT file_url FROM messages WHERE id = $1 AND room_id = $2 AND message_type IN ('image', 'file')
+       AND deleted_at IS NULL`,
       [req.params.messageId, req.params.id]
     );
     const relative = rows[0]?.file_url;
-    if (!relative || !/^\/uploads\/[a-f0-9]{16}(?:\.[a-z0-9]{1,10})?$/i.test(relative)) {
+    if (!relative || !uploadName.test(relative)) {
       throw new AppError('Attachment is unavailable.', 404);
     }
     const root = path.join(__dirname, '../../uploads');

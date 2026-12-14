@@ -1,8 +1,6 @@
 const pool = require('../config/db');
 const { AppError } = require('../middleware/errorHandler');
-const { unlink } = require('node:fs/promises');
-const path = require('node:path');
-const logger = require('../utils/logger');
+const { removeUpload } = require('../utils/uploads');
 const { keepEditedMentions } = require('../utils/mentions');
 const { joinReply, replyFields } = require('../utils/messageReplies');
 
@@ -119,11 +117,7 @@ async function changeMessage(req, res, next) {
     if (!result.rows.length) throw new AppError('This message is unavailable for that action.', 404);
     const { removed_file: removedFile, ...message } = result.rows[0];
     req.app.get('io')?.to(`room:${roomId}`).emit('message:changed', message);
-    if (removedFile && /^\/uploads\/[a-f0-9]{16}(?:\.[a-z0-9]{1,10})?$/i.test(removedFile)) {
-      void unlink(path.join(__dirname, '../../uploads', path.basename(removedFile))).catch((error) => {
-        if (error.code !== 'ENOENT') logger.error('Could not remove deleted message attachment', error);
-      });
-    }
+    if (removedFile) await removeUpload(removedFile);
     return res.json({ success: true, data: { ...message, owned: true } });
   } catch (error) {
     return next(error);

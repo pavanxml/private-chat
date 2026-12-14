@@ -8,6 +8,9 @@ import Input from './Input';
 import Modal from './Modal';
 import { useToast } from './Toast';
 
+const requestTitle = (request: RoomDeletionRequest) => request.room?.name ??
+  (request.can_reset_access ? 'Access code without a room' : 'No matching room');
+
 export default function RoomDeletionRequests({ onResolved, onViewChat }: {
   onResolved: () => void;
   onViewChat: (room: ChatRoom) => void;
@@ -24,6 +27,7 @@ export default function RoomDeletionRequests({ onResolved, onViewChat }: {
   const refresh = useRef<AbortController | null>(null);
   const { showToast } = useToast();
   const review = requests?.find((request) => request.id === reviewId);
+  const canApprove = review?.room || review?.can_reset_access;
 
   const loadRequests = useCallback(async (replace = false) => {
     if (refresh.current && !replace) return;
@@ -68,13 +72,13 @@ export default function RoomDeletionRequests({ onResolved, onViewChat }: {
   }
 
   async function resolveRequest(choice: 'approve' | 'dismiss') {
-    if (!review || action || (choice === 'approve' && (!review.room || !verified))) return;
+    if (!review || action || (choice === 'approve' && (!canApprove || !verified))) return;
     setAction(choice);
     try {
       if (choice === 'approve') {
-        await approveRoomDeletion(review.id);
-        if (lookup?.id === review.room?.id) setLookup(null);
-        showToast('Room deleted. This number can set a new code.', 'success');
+        await approveRoomDeletion(review.id, !review.room);
+        if (review.room && lookup?.id === review.room.id) setLookup(null);
+        showToast(review.room ? 'Room deleted. This number can set a new code.' : 'Access code cleared. This number can be used again.', 'success');
         onResolved();
       } else {
         await dismissRoomDeletion(review.id);
@@ -123,7 +127,7 @@ export default function RoomDeletionRequests({ onResolved, onViewChat }: {
         {requests?.map((request) => (
           <li key={request.id} className="flex flex-wrap items-start justify-between gap-3 rounded-lg bg-[var(--panel)] p-3">
             <div className="min-w-0 flex-1">
-              <h3 className="break-words text-sm font-semibold">{request.room?.name ?? 'No matching room'}</h3>
+              <h3 className="break-words text-sm font-semibold">{requestTitle(request)}</h3>
               <p className="text-xs text-[color:var(--muted)]">{request.phone_number}{request.room && ` · ${request.room.room_code}`}</p>
               <p className="mt-2 whitespace-pre-wrap break-words text-sm">{request.message}</p>
             </div>
@@ -131,29 +135,30 @@ export default function RoomDeletionRequests({ onResolved, onViewChat }: {
           </li>
         ))}
       </ul>
-      <Modal isOpen={!!review} title="Review room deletion" onClose={() => { if (!action) setReviewId(null); }} footer={review && <>
+      <Modal isOpen={!!review} title={review?.can_reset_access ? 'Review access code reset' : 'Review room deletion'} onClose={() => { if (!action) setReviewId(null); }} footer={review && <>
         <Button variant="secondary" disabled={!!action} onClick={() => void resolveRequest('dismiss')} isLoading={action === 'dismiss'}>
           Dismiss request
         </Button>
-        {review.room && <Button variant="danger" disabled={!verified || !!action} onClick={() => void resolveRequest('approve')} isLoading={action === 'approve'}>
-          Confirm deletion
+        {canApprove && <Button variant="danger" disabled={!verified || !!action} onClick={() => void resolveRequest('approve')} isLoading={action === 'approve'}>
+          {review.room ? 'Confirm deletion' : 'Clear access code'}
         </Button>}
       </>}>
         {review && <div className="flex flex-col gap-3 text-sm">
           <div>
-            <p className="break-words font-semibold">{review.room?.name ?? 'No matching room'}</p>
+            <p className="break-words font-semibold">{requestTitle(review)}</p>
             <p className="text-[color:var(--muted)]">{review.phone_number}{review.room && ` · ${review.room.room_code}`}</p>
             <time className="text-xs text-[color:var(--muted)]" dateTime={review.created_at}>{new Date(review.created_at).toLocaleString()}</time>
           </div>
           <blockquote className="whitespace-pre-wrap break-words rounded-lg bg-[var(--panel)] p-3">{review.message}</blockquote>
-          {review.room ? <>
-            <p>Confirming permanently deletes this room, its messages, and its invites. The same mobile number can then set a new access code.</p>
+          {canApprove ? <>
+            <p>{review.room ? 'Confirming permanently deletes this room, its messages, and its invites. The same mobile number can then set a new access code.'
+              : 'This number has a saved code and no room. Clearing the code signs the owner out and lets them create a room with a new code.'}</p>
             <label className="flex items-start gap-2 font-medium">
               <input type="checkbox" className="mt-1 accent-[var(--accent)]" checked={verified}
                 disabled={!!action} onChange={(event) => setVerified(event.target.checked)} />
-              I verified that the requester owns this room.
+              {review.room ? 'I verified that the requester owns this room.' : 'I verified that the requester owns this mobile number.'}
             </label>
-          </> : <p>This number did not match a room when the request was submitted.</p>}
+          </> : <p>No room or access code matches this request. You can dismiss it safely.</p>}
         </div>}
       </Modal>
     </section>

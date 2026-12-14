@@ -22,7 +22,7 @@ const storage = multer.diskStorage({
   filename: (_req, file, cb) => {
     const unique = crypto.randomBytes(8).toString('hex');
     const ext = path.extname(file.originalname);
-    cb(null, `${unique}${ext}`);
+    cb(null, unique + (/^\.[a-z0-9]{1,10}$/i.test(ext) ? ext : ''));
   },
 });
 

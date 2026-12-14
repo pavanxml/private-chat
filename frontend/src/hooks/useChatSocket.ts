@@ -74,7 +74,6 @@ export function useChatSocket({ token, onRoomClosed }: Options) {
     connection.on('message:changed', (message: ChatMessage) => {
       setMessages((current) => mergeMessages(current, [message]));
     });
-    connection.on('history:cleared', () => setMessages([]));
     connection.on('typing:update', ({ id, username, typing }: { id?: string; username: string; typing: boolean }) => {
       setTyping((current) => {
         const key = id ?? username;

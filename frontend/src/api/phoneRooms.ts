@@ -26,8 +26,8 @@ export async function requestOwnerRoomDeletion(phone: string, message: string) {
   return data.message ?? 'Your request has been sent to the admin for review.';
 }
 
-export async function accessOwnerRoom(mode: 'setup' | 'login', phone: string, accessCode: string) {
-  const { data } = await client.post<ApiResponse<{ token: string }>>(`${base}/account/${mode}`, { phone, accessCode });
+export async function accessOwnerRoom(mode: 'setup' | 'login', phone: string, accessCode: string, roomName?: string) {
+  const { data } = await client.post<ApiResponse<{ token: string }>>(`${base}/account/${mode}`, { phone, accessCode, roomName });
   if (!data.data?.token) throw new Error('Could not open your room account.');
   return data.data.token;
 }

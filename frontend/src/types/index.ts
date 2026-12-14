@@ -7,6 +7,7 @@ export interface AdminInfo {
 
 export interface RoomDeletionRequest {
   id: number;
+  can_reset_access: boolean;
   phone_number: string;
   message: string;
   created_at: string;

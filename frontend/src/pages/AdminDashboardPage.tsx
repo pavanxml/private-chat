@@ -19,7 +19,6 @@ import {
   closeRoom,
   reopenRoom,
   deleteRoom,
-  clearRoomMessages,
   generateCredentials,
 } from '@/api/rooms';
 import type { ChatRoom, GeneratedCredential } from '@/types';
@@ -39,7 +38,6 @@ export default function AdminDashboardPage() {
   const [manageRoom, setManageRoom] = useState<ChatRoom | null>(null);
   const [historyRoom, setHistoryRoom] = useState<ChatRoom | null>(null);
   const [confirmDeleteRoom, setConfirmDeleteRoom] = useState<ChatRoom | null>(null);
-  const [confirmClearRoom, setConfirmClearRoom] = useState<ChatRoom | null>(null);
   const [submittingRoomAction, setSubmittingRoomAction] = useState(false);
 
   const { showToast } = useToast();
@@ -127,20 +125,6 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleClearHistory = async () => {
-    if (!confirmClearRoom || submittingRoomAction) return;
-    setSubmittingRoomAction(true);
-    try {
-      await clearRoomMessages(confirmClearRoom.id);
-      showToast(`History cleared for "${confirmClearRoom.name}".`, 'success');
-      setConfirmClearRoom(null);
-    } catch (err) {
-      showToast(extractErrorMessage(err), 'error');
-    } finally {
-      setSubmittingRoomAction(false);
-    }
-  };
-
   const handleConfirmDelete = async () => {
     if (!confirmDeleteRoom || submittingRoomAction) return;
     setSubmittingRoomAction(true);
@@ -205,7 +189,6 @@ export default function AdminDashboardPage() {
               onGenerateCredentials={openCredentialModal}
               onClose={handleClose}
               onReopen={handleReopen}
-              onClearHistory={setConfirmClearRoom}
               onDelete={setConfirmDeleteRoom}
               onManage={setManageRoom}
               onViewChat={setHistoryRoom}
@@ -259,17 +242,6 @@ export default function AdminDashboardPage() {
       <ManageRoomModal room={manageRoom} onClose={() => setManageRoom(null)} />
       {historyRoom && <RoomHistoryModal key={historyRoom.id} room={historyRoom} onClose={() => setHistoryRoom(null)} />}
 
-      <Modal isOpen={!!confirmClearRoom} title="Clear chat history?"
-        onClose={() => { if (!submittingRoomAction) setConfirmClearRoom(null); }}
-        footer={<>
-          <Button variant="secondary" disabled={submittingRoomAction} onClick={() => setConfirmClearRoom(null)}>Cancel</Button>
-          <Button variant="danger" isLoading={submittingRoomAction} onClick={handleClearHistory}>Clear history</Button>
-        </>}>
-        <p className="text-sm text-[color:var(--muted)]">
-          All messages in <strong>{confirmClearRoom?.name}</strong> will be removed for everyone.
-        </p>
-      </Modal>
-
       {/* Delete confirmation */}
       <Modal
         isOpen={!!confirmDeleteRoom}
@@ -288,7 +260,7 @@ export default function AdminDashboardPage() {
       >
         <p className="text-sm text-[color:var(--muted)]">
           This will permanently delete <strong>{confirmDeleteRoom?.name}</strong>, all its invites, and its
-          entire chat history. This action cannot be undone.
+          entire chat history. {confirmDeleteRoom?.owner_managed && 'The owner can set a new code with the same number. '}This action cannot be undone.
         </p>
       </Modal>
     </div>

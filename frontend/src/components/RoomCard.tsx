@@ -9,7 +9,6 @@ interface RoomCardProps {
   onGenerateCredentials: (room: ChatRoom) => void;
   onClose: (room: ChatRoom) => void;
   onReopen: (room: ChatRoom) => void;
-  onClearHistory: (room: ChatRoom) => void;
   onDelete: (room: ChatRoom) => void;
   onManage: (room: ChatRoom) => void;
   onViewChat: (room: ChatRoom) => void;
@@ -20,7 +19,6 @@ export default function RoomCard({
   onGenerateCredentials,
   onClose,
   onReopen,
-  onClearHistory,
   onDelete,
   onManage,
   onViewChat,
@@ -70,7 +68,6 @@ export default function RoomCard({
           <Button size="sm" variant="secondary" onClick={() => isOpen ? onClose(room) : onReopen(room)}>
             {isOpen ? 'Close room' : 'Reopen room'}
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => onClearHistory(room)}>Clear history</Button>
           <Button size="sm" variant="danger" onClick={() => onDelete(room)}>Delete room</Button>
         </div>
       </details>

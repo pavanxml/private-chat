@@ -2,6 +2,7 @@ const pool = require('../config/db');
 const { generateRoomCode } = require('../utils/generateId');
 const { AppError } = require('../middleware/errorHandler');
 const { identifyOwnerPhone } = require('../utils/phoneNumber');
+const { deleteRoomAndAccess, canResetAccess } = require('../utils/roomDeletion');
 
 /** POST /api/rooms — Admin creates a new chat room. */
 async function createRoom(req, res, next) {
@@ -112,25 +113,9 @@ async function reopenRoom(req, res, next) {
 async function deleteRoom(req, res, next) {
   try {
     const { id } = req.params;
-    const result = await pool.query('DELETE FROM chat_rooms WHERE id = $1 RETURNING id', [id]);
-    if (result.rows.length === 0) throw new AppError('Room not found.', 404);
-    req.app.get('socketBridge')?.broadcastRoomClosed(result.rows[0].id);
+    const roomId = await deleteRoomAndAccess({ roomId: Number(id) });
+    req.app.get('socketBridge')?.broadcastRoomClosed(roomId);
     return res.json({ success: true, message: 'Room deleted.' });
-  } catch (err) {
-    return next(err);
-  }
-}
-
-/** DELETE /api/rooms/:id/messages — Admin clears chat history for a room. */
-async function clearMessages(req, res, next) {
-  try {
-    const { id } = req.params;
-    await pool.query('DELETE FROM messages WHERE room_id = $1', [id]);
-
-    const socketBridge = req.app.get('socketBridge');
-    if (socketBridge) socketBridge.broadcastHistoryCleared(id);
-
-    return res.json({ success: true, message: 'Chat history cleared.' });
   } catch (err) {
     return next(err);
   }
@@ -152,10 +137,12 @@ async function listDeletionRequests(req, res, next) {
   try {
     const { rows } = await pool.query(
       `SELECT d.id, d.phone_number, d.message, d.created_at,
+              (${canResetAccess}) AS can_reset_access,
               CASE WHEN r.id IS NOT NULL THEN json_build_object(
                 'id', r.id, 'name', r.name, 'room_code', r.room_code, 'status', r.status
               ) END AS room
        FROM room_deletion_requests d LEFT JOIN chat_rooms r ON r.id = d.room_id
+       LEFT JOIN room_owner_accounts a ON a.owner_phone_key = d.owner_phone_key
        ORDER BY d.created_at DESC, d.id DESC`
     );
     return res.set('Cache-Control', 'private, no-store').json({ success: true, data: rows });
@@ -167,43 +154,17 @@ async function listDeletionRequests(req, res, next) {
 async function approveDeletionRequest(req, res, next) {
   if (req.body?.confirmed !== true) return next(new AppError('Confirm the deletion before approving this request.', 400));
 
-  const { requestId } = req.params;
-  const missing = new AppError('This deletion request is no longer pending.', 404);
-  let client;
-  let roomId;
   try {
-    client = await pool.connect();
-    await client.query('BEGIN');
-    const { rows: [request] } = await client.query(
-      `SELECT d.room_id AS id, d.owner_phone_key FROM room_deletion_requests d WHERE d.id = $1`, [requestId]
-    );
-    if (!request) throw missing;
-    if (!request.id) throw new AppError('This request does not match a room.', 409);
-
-    // Lock the account before the room, as room creation does.
-    await client.query('SELECT 1 FROM room_owner_accounts WHERE owner_phone_key = $1 FOR UPDATE', [request.owner_phone_key]);
-    const { rowCount: roomCount } = await client.query(
-      'SELECT 1 FROM chat_rooms WHERE id = $1 AND owner_phone_key = $2 FOR UPDATE', [request.id, request.owner_phone_key]
-    );
-    if (!roomCount) throw missing;
-
-    const { rowCount: requestCount } = await client.query(
-      'DELETE FROM room_deletion_requests WHERE id = $1 AND room_id = $2', [requestId, request.id]
-    );
-    if (!requestCount) throw missing;
-    await client.query('DELETE FROM chat_rooms WHERE id = $1', [request.id]);
-    await client.query('DELETE FROM room_owner_accounts WHERE owner_phone_key = $1', [request.owner_phone_key]);
-    await client.query('COMMIT');
-    roomId = request.id;
+    const roomId = await deleteRoomAndAccess({
+      requestId: req.params.requestId, resetOnly: req.body.resetAccess === true,
+    });
+    if (roomId) req.app.get('socketBridge')?.broadcastRoomClosed(roomId);
+    return res.json({ success: true, message: roomId
+      ? 'Room deleted. This number can set a new access code.'
+      : 'Access code cleared. This number can set a new code.' });
   } catch (error) {
-    if (client) await client.query('ROLLBACK').catch(() => {});
     return next(error);
-  } finally {
-    client?.release();
   }
-
-  req.app.get('socketBridge')?.broadcastRoomClosed(roomId);
-  return res.json({ success: true, message: 'Room deleted. This number can set a new access code.' });
 }
 
 async function dismissDeletionRequest(req, res, next) {
@@ -223,7 +184,6 @@ module.exports = {
   closeRoom,
   reopenRoom,
   deleteRoom,
-  clearMessages,
   findRoomByOwnerPhone,
   listDeletionRequests,
   approveDeletionRequest,

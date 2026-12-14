@@ -250,9 +250,6 @@ function initSocket(io) {
       io.in(`room:${roomId}`).disconnectSockets(true);
       roomPresence.delete(roomId);
     },
-    broadcastHistoryCleared(roomId) {
-      io.to(`room:${roomId}`).emit('history:cleared');
-    },
   };
 }
 

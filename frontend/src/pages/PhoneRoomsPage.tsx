@@ -50,6 +50,8 @@ export default function PhoneRoomsPage() {
     setShowInvites(false);
     setShowJoin(false);
     setInvites([]);
+    setRoomName('');
+    setDisplayName('');
     setConfirmDelete(false);
     setAccessCode('');
     setConfirmCode('');
@@ -117,14 +119,15 @@ export default function PhoneRoomsPage() {
       return;
     }
     void perform(async () => {
-      finishAccess(await accessOwnerRoom(mode, phone, accessCode));
+      finishAccess(await accessOwnerRoom(mode, phone, accessCode, mode === 'setup' ? roomName.trim() : undefined));
+      setRoomName('');
     });
   }
 
   function openDeletionRequest() {
     setError('');
     setRequestPhone(phone);
-    setRequestMessage('I forgot my access code. Please delete my old chat room.');
+    setRequestMessage('I forgot my access code. Please delete my old room and clear the code for my number.');
     setRequestResult('');
     setShowDeletionRequest(true);
   }
@@ -191,10 +194,8 @@ export default function PhoneRoomsPage() {
     if (!token || !room) return;
     void perform(async () => {
       await deleteOwnerRoom(token, room.id);
-      setRoom(null);
-      setInvite(null);
-      setShowInvite(false);
-      setConfirmDelete(false);
+      signOut();
+      setMode('setup');
     });
   }
 
@@ -204,12 +205,14 @@ export default function PhoneRoomsPage() {
   return (
     <SignInLayout backToGuest title={token ? 'My room' : settingCode ? 'Set up my room' : 'Open my room'}
       description={token ? 'Invite friends with a link and password. The app admin can view and moderate rooms.' :
-        settingCode ? 'Set a private access code for your mobile number.' : 'Enter your mobile number and the access code you set.'}>
+        settingCode ? 'Choose a room name and a private access code.' : 'Enter your mobile number and the access code you set.'}>
       {!token ? (
         <form className="sign-in-form" onSubmit={submitAccess}>
           <SignInField icon={Smartphone} label="Mobile number with country code" name="phone" type="tel"
             autoComplete="tel" required placeholder="+91 …" maxLength={40} value={phone}
             onChange={(event) => setPhone(event.target.value)} />
+          {settingCode && <SignInField icon={MessageCirclePlus} label="Room name" name="roomName" required maxLength={128}
+            value={roomName} onChange={(event) => setRoomName(event.target.value)} />}
           <SignInField icon={KeyRound} label="Access code" name="accessCode" type="password"
             autoComplete={settingCode ? 'new-password' : 'current-password'} inputMode="numeric" pattern="[0-9]{6,12}"
             placeholder="6–12 digits" minLength={6} maxLength={12} required value={accessCode}
@@ -218,8 +221,8 @@ export default function PhoneRoomsPage() {
             autoComplete="new-password" inputMode="numeric" pattern="[0-9]{6,12}" minLength={6} maxLength={12} required value={confirmCode}
             onChange={(event) => setConfirmCode(event.target.value.replace(/\D/g, ''))} />}
           {!showDeletionRequest && <SignInError message={error} />}
-          <Button type="submit" isLoading={busy}>
-            {settingCode ? 'Set access code' : 'Open my room'}
+          <Button type="submit" isLoading={busy} disabled={settingCode && !roomName.trim()}>
+            {settingCode ? 'Create room' : 'Open my room'}
           </Button>
           <div className="flex flex-wrap justify-center gap-2">
             <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => changeMode(mode === 'login' ? 'setup' : 'login')}>
@@ -325,7 +328,7 @@ export default function PhoneRoomsPage() {
           <Button type="button" variant="secondary" disabled={busy} onClick={() => setConfirmDelete(false)}>Cancel</Button>
           <Button type="button" variant="danger" isLoading={busy} onClick={removeRoom}>Delete room</Button>
         </>}>
-        <p className="text-sm">Messages and invites for <strong>{room?.name}</strong> will be deleted. You can then create a new room with the same number.</p>
+        <p className="text-sm">Deleting <strong>{room?.name}</strong> removes its messages, invites and access code. You can set a new code with the same number.</p>
         <SignInError message={error} />
       </Modal>
     </SignInLayout>

@@ -30,7 +30,6 @@ router.get('/:id', roomController.getRoom);
 router.patch('/:id/close', roomController.closeRoom);
 router.patch('/:id/reopen', roomController.reopenRoom);
 router.delete('/:id', roomController.deleteRoom);
-router.delete('/:id/messages', roomController.clearMessages);
 
 // Credentials nested under rooms
 router.post(

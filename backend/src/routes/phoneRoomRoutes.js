@@ -13,6 +13,7 @@ const { generateCredentials, listCredentials, changeCredential } = require('../c
 const { startGuestSession } = require('../controllers/authController');
 const { normalizeDisplayName, displayNameError } = require('../utils/displayName');
 const { identifyOwnerPhone } = require('../utils/phoneNumber');
+const { deleteRoomAndAccess } = require('../utils/roomDeletion');
 
 const router = express.Router();
 const verificationWindow = 15 * 60 * 1000;
@@ -43,16 +44,25 @@ function issueOwnerToken(res, key, authId) {
   return res.set('Cache-Control', 'no-store').json({ success: true, data: { token } });
 }
 
-router.post('/account/setup', accessLimit, readAccessPhone, phoneLimit, accessCode, validate, run(async (req, res) => {
+// Current clients submit the name with the code so leaving setup halfway
+// through cannot reserve a phone number. Older clients name the room later.
+const setupName = body('roomName').optional().isString().trim().isLength({ min: 1, max: 128 });
+router.post('/account/setup', accessLimit, readAccessPhone, phoneLimit, accessCode, setupName, validate, run(async (req, res) => {
   const hash = await bcrypt.hash(req.body.accessCode, env.BCRYPT_SALT_ROUNDS);
   const { rows: [account] } = await pool.query(
-    `INSERT INTO room_owner_accounts (owner_phone_key, access_code_hash)
-     SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM chat_rooms WHERE owner_phone_key = $1)
-     ON CONFLICT (owner_phone_key) DO NOTHING RETURNING auth_id`,
-    [req.phoneKey, hash]
+    `WITH account AS (
+       INSERT INTO room_owner_accounts (owner_phone_key, access_code_hash)
+       SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM chat_rooms WHERE owner_phone_key = $1)
+       ON CONFLICT (owner_phone_key) DO NOTHING RETURNING auth_id, owner_phone_key
+     ), room AS (
+       INSERT INTO chat_rooms (room_code, name, owner_phone_key)
+       SELECT $3, $4::varchar, owner_phone_key FROM account WHERE $4::varchar IS NOT NULL
+     )
+     SELECT auth_id FROM account`,
+    [req.phoneKey, hash, generateRoomCode(), req.body.roomName ?? null]
   );
   if (!account) {
-    throw new AppError('This number already has room access. Sign in with your code or request room deletion.', 409);
+    throw new AppError('This number already has an access code. Sign in with your code or request help from the admin.', 409);
   }
   return issueOwnerToken(res, req.phoneKey, account.auth_id);
 }));
@@ -81,9 +91,8 @@ router.post('/deletion-requests',
        INSERT INTO room_deletion_requests (room_id, owner_phone_key, phone_number, message)
        VALUES ((SELECT id FROM matching_room), $1, $2, $3)
        ON CONFLICT (owner_phone_key) DO UPDATE SET
-         id = EXCLUDED.id, room_id = EXCLUDED.room_id, message = EXCLUDED.message, created_at = EXCLUDED.created_at
-       WHERE (room_deletion_requests.room_id, room_deletion_requests.message)
-         IS DISTINCT FROM (EXCLUDED.room_id, EXCLUDED.message)`, [req.phoneKey, req.phoneNumber, req.body.message]
+         id = EXCLUDED.id, room_id = EXCLUDED.room_id, message = EXCLUDED.message, created_at = EXCLUDED.created_at`,
+      [req.phoneKey, req.phoneNumber, req.body.message]
     );
     res.set('Cache-Control', 'no-store').status(202).json({
       success: true,
@@ -170,13 +179,10 @@ router.post('/room/:id/invites',
 );
 
 router.delete('/room/:id', validateRoomId, run(async (req, res) => {
-  const { rows: [room] } = await pool.query(
-    `DELETE FROM chat_rooms WHERE id = $1 AND owner_phone_key = $2
-     AND EXISTS (SELECT 1 FROM room_owner_accounts WHERE owner_phone_key = $2 AND auth_id = $3) RETURNING id`,
-    [req.params.id, req.roomOwnerKey, req.roomOwnerAuthId]
-  );
-  if (!room) throw new AppError('Room not found.', 404);
-  req.app.get('socketBridge')?.broadcastRoomClosed(room.id);
+  const roomId = await deleteRoomAndAccess({
+    roomId: Number(req.params.id), owner: { key: req.roomOwnerKey, authId: req.roomOwnerAuthId },
+  });
+  req.app.get('socketBridge')?.broadcastRoomClosed(roomId);
   res.json({ success: true, message: 'Room deleted.' });
 }));
 

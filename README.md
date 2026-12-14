@@ -124,9 +124,19 @@ create an invite to share with guests.
 1. Admin logs in at `/admin/login` with the one seeded account.
 2. From `/admin/dashboard`, the Admin creates chat rooms, creates password-protected
    invites with optional expiry, views online users, removes
-   users, clears chat history, closes/reopens/deletes rooms.
+   users, and closes, reopens or deletes rooms.
 3. Copy the invite link and room password from the invite dialog. The backend stores
    the bcrypt hash of the password.
+
+**Room history and owner access**
+
+- Chat history has no automatic expiry. Closing a room pauses access and preserves
+  the conversation. Participants can still delete their own individual messages.
+- Deleting a room removes its history, voice notes, invites and owner code. The
+  owner can then create a new room using the same number and a new code.
+- For an old access code without a room, verify the requester's mobile number
+  before choosing **Review request** → **Clear access code**. An old request
+  cannot be used to remove a room created later.
 
 **Guest flow**
 1. Guest opens the full invite link provided by the room owner.

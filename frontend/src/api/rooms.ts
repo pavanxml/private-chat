@@ -40,16 +40,12 @@ export async function listRoomDeletionRequests(signal?: AbortSignal) {
   return data.data ?? [];
 }
 
-export async function approveRoomDeletion(requestId: number) {
-  await client.post(`/rooms/deletion-requests/${requestId}/approve`, { confirmed: true });
+export async function approveRoomDeletion(requestId: number, resetAccess: boolean) {
+  await client.post(`/rooms/deletion-requests/${requestId}/approve`, { confirmed: true, resetAccess });
 }
 
 export async function dismissRoomDeletion(requestId: number) {
   await client.delete(`/rooms/deletion-requests/${requestId}`);
-}
-
-export async function clearRoomMessages(id: number) {
-  await client.delete(`/rooms/${id}/messages`);
 }
 
 export async function generateCredentials(roomId: number, expiresInHours?: number) {
